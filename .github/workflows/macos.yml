@@ -1,0 +1,58 @@
+name: Stroka для macOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - wails.json
+      - build/release.mjs
+      - build/darwin/**
+      - .github/workflows/macos.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Подготовить редактор и Wails
+        run: |
+          npm ci --include=optional --prefix editor
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Собрать, подписать и проверить обе архитектуры
+        run: |
+          node --test build/darwin/package.test.mjs
+          node build/release.mjs macos --universal
+          shasum -a 256 build/bin/macos/install/*.zip
+      - name: Проверить запуск на Mac сборки
+        run: |
+          dir="$(mktemp -d)"
+          ditto -x -k build/bin/macos/install/*-arm64.zip "$dir"
+          "$dir/Stroka.app/Contents/MacOS/stroka" &
+          pid=$!
+          sleep 8
+          kill -0 "$pid"
+          kill "$pid"
+          wait "$pid" || test "$?" -eq 143
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos-${{ github.sha }}
+          path: build/bin/macos/install/Stroka-*-macOS-*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

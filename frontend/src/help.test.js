@@ -58,7 +58,11 @@ test('все ссылки оглавлений и переходы между в
    titles.forEach((title,i) => { title.id = 'manual-section-'+i; });
    const sections = [], related = [];
    for (const link of preview.querySelectorAll('a')) {
-    const {fragment} = markdownLink(link.getAttribute('href'), '', '');
+    const {url,fragment} = markdownLink(link.getAttribute('href'), '', '');
+    if (url) {
+     assert.ok(['https://github.com/VasileyEfimov/stroka/releases/latest','https://support.apple.com/102445'].includes(url), context+' '+url);
+     continue;
+    }
     if (fragment.startsWith('help-')) {
      const target = fragment.slice(5);
      assert.ok(Object.hasOwn(books, target), context);

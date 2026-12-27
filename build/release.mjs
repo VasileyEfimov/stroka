@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } 
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config from '../wails.json' with { type: 'json' };
+import { macPackages } from './darwin/package.mjs';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const [os, option, ...extra] = process.argv.slice(2);
@@ -42,15 +43,27 @@ try {
   execFileSync('wails', args, { stdio: 'inherit' });
 
   if (mac) {
-    // Wails выдаёт готовый подписанный комплект в корне bin.
+    // В install попадают только проверенные архивы одной и той же сборки.
+    const packages = option ? macPackages(join(bin, name), stage, version, config.outputfilename) : [];
     const previous = join(run, name);
-    if (existsSync(previous)) renameSync(previous, join(stage, 'previous.app'));
+    if (packages.length) mkdirSync(install, { recursive: true });
+    const outputs = [[join(bin, name), previous], ...packages.map(file => [join(stage, file), join(install, file)])];
+    const moved = [];
     try {
-      renameSync(join(bin, name), previous);
+      for (const [source, target] of outputs) {
+        if (existsSync(target)) {
+          const saved = join(stage, 'previous-' + moved.length);
+          renameSync(target, saved);
+          moved.push([saved, target]);
+        }
+        renameSync(source, target);
+        moved.push([target, source]);
+      }
     } catch (error) {
-      if (existsSync(join(stage, 'previous.app'))) renameSync(join(stage, 'previous.app'), previous);
+      for (const [from, to] of moved.reverse()) renameSync(from, to);
       throw error;
     }
+    for (const file of packages) console.log('Установка:', join(install, file));
   } else {
     if (!option) {
       const file = windows ? `Stroka-${version}-Setup-x64.exe` : `stroka_${version}_amd64.deb`;

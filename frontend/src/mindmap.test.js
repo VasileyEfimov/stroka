@@ -21,6 +21,7 @@ test('майнд-карта во вкладке: создание, подбло�
  try{
  Object.defineProperty(w.navigator,'language',{value:'ru-RU'});
  await w.eval('(async function(){'+readFileSync(new URL('../dist'+script,import.meta.url),'utf8').replaceAll('import.meta','({url:document.URL})')+'\n})()');const d=w.document,step=()=>new Promise(r=>setTimeout(r,0));
+ d.querySelector('#startup-tour .tour-skip').click();
  const cmd=async name=>{await w.nativeCommand(name);await step();};
  await cmd('newMindmap');assert.equal(d.querySelector('main').dataset.mode,'edit');assert.ok(d.querySelector('main').classList.contains('has-mindmap'));
  assert.ok([...d.querySelectorAll('[data-mode]')].every(b=>b.disabled));

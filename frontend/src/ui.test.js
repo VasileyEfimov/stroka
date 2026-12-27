@@ -22,6 +22,7 @@ test('режимы, предпросмотр, сохранение и отмен
  Object.defineProperty(window.navigator,'language',{value:'ru-RU',configurable:true});
  window.eval('(async function(){"use strict";' + readFileSync(new URL(`../dist${script}`, import.meta.url), 'utf8').replaceAll('import.meta','({url:document.URL})') + '\n})()');
  const doc = window.document;
+ doc.querySelector('#startup-tour .tour-skip').click();
  const editor = doc.querySelector('#editor');
  for (const mode of ['edit', 'preview', 'split']) {
   doc.querySelector(`button[data-mode=${mode}]`).click();
@@ -47,7 +48,7 @@ test('режимы, предпросмотр, сохранение и отмен
 });
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-function setup(commands = {}, preferences = {}, beforeLoad) {
+function setup(commands = {}, preferences = {}, beforeLoad, keepTour=false) {
  const html = readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8');
  const script = html.match(/src="([^"]+\.js)"/)[1];
  const dom = new JSDOM('<div id="app"></div>', { pretendToBeVisual: true, runScripts: 'outside-only', url: 'http://localhost' });
@@ -64,6 +65,7 @@ function setup(commands = {}, preferences = {}, beforeLoad) {
  Object.defineProperty(window.navigator,'language',{value:'ru-RU',configurable:true});
  window.eval('(async function(){"use strict";' + readFileSync(new URL(`../dist${script}`, import.meta.url), 'utf8').replaceAll('import.meta','({url:document.URL})') + '\n})()');
  const doc = window.document;
+ if(!keepTour)doc.querySelector('#startup-tour .tour-skip').click();
  return { dom, window, doc, editor: doc.querySelector('#editor'), click: name => doc.querySelector(`[data-command=${name}]`).click() };
 }
 
@@ -985,7 +987,7 @@ test('стрелки сдвигают ленту на две вкладки ра
   assert.ok(left.hidden&&right.hidden);
   let width=300;
   Object.defineProperties(bar,{clientWidth:{get:()=>width},scrollWidth:{value:950}});
-  window.matchMedia=()=>({matches:true});
+  window.matchMedia=query=>({matches:query.includes('prefers-reduced-motion'),addEventListener(){},removeEventListener(){}});
   for(let i=0;i<5;i++){click('new');await tick();}
   const offsets=[5,94,226,391,568,770];
   [...bar.children].forEach((item,i)=>Object.defineProperty(item,'offsetLeft',{value:offsets[i]}));
@@ -7967,5 +7969,50 @@ test('Доверие Пети — остановка загрузки истор
   reset();await tick();
   assert.ok(!shield.disabled);
   assert.equal(shield.getAttribute('aria-pressed'),'false');
+ }finally{dom.window.close();}
+});
+
+test('при каждом запуске доступен ролик, пропуск не прерывает восстановление и не открывает чужие файлы',async()=>{
+ for(const escape of [true,false]){
+  let finish,opened=0;
+  const {dom,doc,window,editor}=setup({
+   RestoreSession:()=>new Promise(resolve=>{finish=resolve;}),
+   Open:async()=>{opened++;},
+  },{},undefined,true);
+  try{
+   const tour=doc.querySelector('#startup-tour'),buttons=tour.querySelectorAll('.tour-chapters button');
+   assert.ok(tour.open);assert.equal(doc.activeElement,tour.querySelector('.tour-skip'));
+   assert.equal(buttons.length,3);
+   await window.nativeCommand('open');assert.equal(opened,0);
+   const images=[];
+   for(const [index,name] of ['space','agent','git','space'].entries()){
+    const step=index%3;
+    if(index)buttons[step].click();
+    const image=tour.querySelector('img');
+    assert.ok(image.src.includes('/tour/ru-'+name+'.gif?'));
+    assert.equal(buttons[step].getAttribute('aria-pressed'),'true');
+    images.push(image);
+   }
+   assert.notEqual(images[0].src,images[3].src);
+   images[0].onerror();assert.ok(tour.open);
+   if(escape)tour.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+   else tour.querySelector('.tour-skip').click();
+   finish({documents:[{text:'мой сеанс',path:'/example/work.md'}]});
+   await tick();
+   assert.equal(doc.querySelector('#startup-tour'),null);
+   assert.equal(editor.value,'мой сеанс');
+   assert.equal(opened,0);
+  }finally{dom.window.close();}
+ }
+});
+
+test('при ограничении движения ролик ждёт запуска, ошибка ресурса не блокирует окно',()=>{
+ const {dom,doc}=setup({}, {}, w=>{w.matchMedia=query=>({matches:query.includes('prefers-reduced-motion'),addEventListener(){},removeEventListener(){}});},true);
+ try{
+  const tour=doc.querySelector('#startup-tour');
+  assert.equal(tour.querySelector('img'),null);
+  tour.querySelector('.tour-screen button').click();
+  tour.querySelector('img').onerror();
+  assert.equal(doc.querySelector('#startup-tour'),null);
  }finally{dom.window.close();}
 });

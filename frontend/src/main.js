@@ -1,4 +1,5 @@
 import {t,htmlT,tError,locale,language} from './i18n.js';
+import {showStartupTour} from './startup-tour.js';
 import {interfaceFontMenu,setupInterfaceFont} from './interface-font.js';
 import {languageMenu,chooseLanguage} from './language-menu.js';
 import {localizedManual} from './help/index.js';
@@ -1439,6 +1440,12 @@ async function save(saveAs = false) {
  active.diskWarning='';path = doc.path; saved = snapshot; update(); if(renamed)spaceController.projects?.activate(path); void gitPanel.refresh(); void spaceController.refreshGit(path); setMode(mode); if(renamed)await rememberAll();else await remember(); return true;
 }
 async function command(name, tabId) {
+ // Нативное меню также получает команды, когда поверх редактора открыт ролик.
+ const tour=document.querySelector('#startup-tour[open]');
+ if(tour){
+  if(name!=='close')return;
+  tour.querySelector('.tour-skip').click();
+ }
  if(name.startsWith('uiFont:')){
   document.querySelectorAll('nav details').forEach(item=>item.open=false);
   return chooseInterfaceFont(name);
@@ -1982,6 +1989,7 @@ async function restoreStartup(){
   terminal.restore();
  }
 }
+showStartupTour();
 if(api()?.RestoreWorkspaceSession||api()?.RestoreSession||api()?.Restore||api()?.WorkspaceLast)void restoreStartup();
 else terminal.restore();
 
