@@ -150,3 +150,97 @@ func TestChangeChatGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStopBeforePermissionAnswer(t *testing.T) {
+	m := New(new(stub))
+	defer m.Shutdown()
+	_, err := m.Run("first", "codex", t.TempDir(), "Да", "", func(e Event) {
+		if e.Kind == "permission" {
+			m.Stop(e.ID)
+			if m.Answer(e.ID, e.Ticket, "once") {
+				t.Fatal("получен ответ после остановки")
+			}
+		}
+	})
+	if err != context.Canceled {
+		t.Fatal(err)
+	}
+}
+
+func TestPermissionIDScope(t *testing.T) {
+	m := New(new(stub))
+	defer m.Shutdown()
+	root := t.TempDir()
+	var previous Event
+	respond := func(e Event) {
+		if e.Kind == "permission" {
+			if previous.ID != "" && m.Answer(previous.ID, previous.Ticket, "once") {
+				t.Fatal("старый ответ принят для другого клиента")
+			}
+			if !m.Answer(e.ID, e.Ticket, "once") {
+				t.Fatal("потерян действующий запрос")
+			}
+			previous = e
+		}
+	}
+	if _, err := m.Run("permission-1", "codex", root, "Да", "", respond); err == nil {
+		t.Fatal("запрос занял идентификатор фоновой формы")
+	}
+	for _, agent := range []string{"codex", "qwen"} {
+		if _, err := m.Run("repeat", agent, root, "Да", "", respond); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type permissionClient struct {
+	*fake
+	ask BackgroundAsk
+}
+
+func (c *permissionClient) WatchBackground(ask BackgroundAsk, _ BackgroundUpdate) {
+	c.ask = ask
+}
+
+// Пока обработчик события не вернулся, запрос ещё есть в карте.
+// Ответ должен потерять силу сразу после отзыва, остановки или смены процесса.
+func TestBackgroundPermissionBeforeCleanup(t *testing.T) {
+	for _, action := range []string{"отзыв", "остановка", "повторный вход"} {
+		t.Run(action, func(t *testing.T) {
+			f := new(stub)
+			m := New(f)
+			defer m.Shutdown()
+			c := &permissionClient{fake: &fake{stub: f}}
+			root := t.TempDir()
+			s := &session{client: c}
+			m.sessions[key{"qwen", root}] = s
+			done := make(chan struct{})
+			asked := false
+			m.watch(s, "qwen", root, func(e Event) {
+				if e.Kind != "permission" {
+					return
+				}
+				asked = true
+				switch action {
+				case "отзыв":
+					close(done)
+				case "остановка":
+					s.id, s.cancel = "active", func() {}
+					m.Stop(s.id)
+					defer close(done)
+				case "повторный вход":
+					if err := m.Login("login", "qwen", root, "", func(Event) {}); err != nil {
+						t.Fatal(err)
+					}
+					defer close(done)
+				}
+				if m.Answer(e.ID, e.Ticket, "once") {
+					t.Fatal("подтверждён устаревший запрос")
+				}
+			})
+			if c.ask(done, "chat", "pwd", []Choice{{Value: "once", AutoApprove: true}}) != Skip || !asked {
+				t.Fatal("ожидался пропуск запроса")
+			}
+		})
+	}
+}

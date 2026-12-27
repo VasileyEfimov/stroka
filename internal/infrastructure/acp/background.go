@@ -106,7 +106,7 @@ func (s *clientStream) remember(root, parent, child string) {
 }
 
 func (c *client) listen(s *clientStream, ask agents.BackgroundAsk, answer agents.BackgroundUpdate) {
-	s.err = c.scanError()
+	s.err = errClientClosed
 	var permissions sync.Map // ID встречного RPC → канал отмены формы OpenCode.
 	if s.openCode != nil {
 		defer s.disconnectChildren(answer)
@@ -134,10 +134,10 @@ func (c *client) listen(s *clientStream, ask agents.BackgroundAsk, answer agents
 			}
 		}
 	}()
-	for c.scan.Scan() {
-		var msg message
-		if json.Unmarshal(c.scan.Bytes(), &msg) != nil {
-			s.err = errProtocol
+	for {
+		msg, err := c.receive()
+		if err != nil {
+			s.err = err
 			return
 		}
 		if c.agent == "qwen" {
@@ -218,7 +218,6 @@ func (c *client) listen(s *clientStream, ask agents.BackgroundAsk, answer agents
 			}
 		}
 	}
-	s.err = c.scanError()
 }
 
 func (c *client) permissionOutcome(s *clientStream, msg message, ask agents.BackgroundAsk, done <-chan struct{}) any {

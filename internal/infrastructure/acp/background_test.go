@@ -96,7 +96,7 @@ func TestOpenCodeAfterTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := next()
-	if e.Kind != "permission" || e.Chat != "main" || e.Agent != "opencode" || e.Root != root || !strings.Contains(e.Text, "Аналитик") || len(e.Choices) != 1 {
+	if e.Kind != "permission" || e.Chat != "main" || e.Agent != "opencode" || e.Root != root || !strings.Contains(e.Text, "Аналитик") || len(e.Choices) != 1 || !e.Choices[0].AutoApprove {
 		t.Fatal(e)
 	}
 	// Пока пользователь думает, чтение истории не должно ждать решения.
@@ -110,7 +110,7 @@ func TestOpenCodeAfterTurn(t *testing.T) {
 		t.Fatal(closed)
 	}
 	q := next()
-	if q.ID == e.ID || q.Chat != "main" || !strings.Contains(q.Text, "ls") {
+	if q.ID == e.ID || q.Chat != "main" || !strings.Contains(q.Text, "ls") || len(q.Choices) != 1 || q.Choices[0].AutoApprove {
 		t.Fatal(q)
 	}
 	if err = m.Reset("opencode", root); err != nil {
@@ -260,7 +260,7 @@ func TestCodexChildApprovalScope(t *testing.T) {
 		asked++
 		switch asked {
 		case 1:
-			if len(choices) != 2 || choices[0].Value != "once" || choices[1].Value != "cancel" {
+			if len(choices) != 2 || choices[0].Value != "once" || !choices[0].AutoApprove || choices[1].Value != "cancel" || choices[1].AutoApprove {
 				t.Fatal(choices)
 			}
 			return "once"
@@ -388,7 +388,7 @@ func TestQwenAfterTurn(t *testing.T) {
 				t.Fatal(e)
 			}
 			if kind == "permission" {
-				if !m.Answer(e.ID, e.Ticket, "once") || m.Answer(e.ID, e.Ticket, "once") {
+				if len(e.Choices) != 1 || !e.Choices[0].AutoApprove || !m.Answer(e.ID, e.Ticket, "once") || m.Answer(e.ID, e.Ticket, "once") {
 					t.Fatal(e)
 				}
 			} else if e.Text != "второй" || e.ID != "t" {

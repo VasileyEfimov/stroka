@@ -25,6 +25,7 @@ RUN cd frontend && npm ci --include=optional
 COPY frontend/index.html frontend/vite.config.js ./frontend/
 COPY wails.json ./
 COPY frontend/src ./frontend/src
+COPY frontend/public ./frontend/public
 COPY internal/i18n ./internal/i18n
 # Корпус нужен для проверки точности и безопасности подсветки PlantUML.
 COPY internal/infrastructure/plantuml/testdata ./internal/infrastructure/plantuml/testdata

@@ -1,11 +1,13 @@
-#agents .agent-mic{
+#agents .agent-mic:not([hidden]){
  display:inline-flex;align-items:center;justify-content:center;flex:none;
- height:26px;min-width:26px;margin-left:auto;padding:0 4px;color:var(--muted);
+ height:26px;min-width:26px;padding:0 4px;color:var(--muted);
  white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums;
 }
 #agents .agent-mic>svg{width:18px;height:18px}
 #agents .agent-mic:not([hidden])+.agent-send{margin-left:1px}
-#agents .agent-usage:not([hidden])+.agent-mic{margin-left:0}
+@container (max-width:290px){
+ #agents .agent-usage:has(~.agent-mic[data-state=recording]) span{display:none}
+}
 #agents .agent-mic:hover:enabled{color:var(--text)}
 #agents .agent-mic[data-state=recording],#agents .agent-mic[data-state=recording]:enabled:hover{
  color:#ff5e65;color:color-mix(in srgb,#ff3645 75%,var(--text));font-weight:650;

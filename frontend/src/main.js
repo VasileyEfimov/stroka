@@ -1,4 +1,5 @@
 import {t,htmlT,tError,locale,language} from './i18n.js';
+import {interfaceFontMenu,setupInterfaceFont} from './interface-font.js';
 import {languageMenu,chooseLanguage} from './language-menu.js';
 import {localizedManual} from './help/index.js';
 import {ideZoomMenu,setupIdeZoom,ui} from './ide-zoom.js';
@@ -46,6 +47,7 @@ import { pumlGroups, pumlEdit } from './plantuml.js';
 import { setupDiagramPan } from './diagram-pan.js';
 import { setupMarkdownDiagrams } from './mermaid-preview.js';
 import clientLicenses from './assets/client-licenses.txt?raw';
+import openMonoLicense from './assets/openmono-OFL.txt?raw';
 import voiceLicenses from './assets/voice-licenses.txt?raw';
 import yamlLicense from './assets/go-yaml.txt?raw';
 import mermaidLicense from '../node_modules/mermaid/LICENSE?raw';
@@ -96,7 +98,7 @@ const menus = {
  help: [...Object.entries(manuals).map(([id,{title}])=>[title,id,'']), [t('О программе'), 'about', '']],
 };
 document.querySelector('#app').innerHTML = `
- <header><nav id="main-menu" aria-label="${htmlT('Главное меню')}">${Object.entries(menus).map(([name, items]) => `<details><summary>${menuNames[name]}</summary><div class="menu">${name==='view'?ideZoomMenu:name==='settings'?languageMenu():''}${items.map(([label,command,key])=>`<button data-command="${command}"><span>${label}</span><kbd>${key}</kbd></button>`).join('')}${name === 'view' ? `<details class="theme-menu"><summary>${htmlT('Цветовая схема')}</summary><div class="theme-options">${themeButtons}</div></details>` : ''}</div></details>`).join('')}</nav>
+ <header><nav id="main-menu" aria-label="${htmlT('Главное меню')}">${Object.entries(menus).map(([name, items]) => `<details><summary>${menuNames[name]}</summary><div class="menu">${name==='view'?ideZoomMenu:name==='settings'?languageMenu()+interfaceFontMenu:''}${items.map(([label,command,key])=>`<button data-command="${command}"><span>${label}</span><kbd>${key}</kbd></button>`).join('')}${name === 'view' ? `<details class="theme-menu"><summary>${htmlT('Цветовая схема')}</summary><div class="theme-options">${themeButtons}</div></details>` : ''}</div></details>`).join('')}</nav>
  <div id="markdown-tools" aria-label="${htmlT('Компоненты Markdown')}">${componentGroups.map(([title,items])=>`<details><summary>${title}</summary><div class="menu">${items.map(([kind,label])=>`<button data-component="${kind}">${label}</button>`).join('')}</div></details>`).join('')}</div>
  <div id="puml-tools" hidden aria-label="${htmlT('Компоненты PlantUML')}">${pumlGroups.map(([title,tools])=>`<details><summary>${title}</summary><div class="menu">${tools.map(([id,label])=>`<button data-puml="${id}">${label}</button>`).join('')}</div></details>`).join('')}</div>
  <div class="appearance-pickers">${diagramSettingsMarkup}${appearanceMarkup}
@@ -135,6 +137,7 @@ document.querySelector('#app').innerHTML = `
    <span>${htmlT('Разработчик: Efimov Vasily')}</span><span>github.com/VasileyEfimov</span>
   </div>
   <h3>${htmlT('Лицензии библиотек')}</h3>
+  <details><summary>OpenMono Regular · SIL OFL 1.1</summary><pre id="openmono-license"></pre></details>
   <details><summary>Lezer · MIT</summary><pre id="lezer-license"></pre></details>
   <details><summary>Mermaid · MIT</summary><pre id="mermaid-license"></pre></details>
   <details><summary>${htmlT('xterm.js и addon-fit · MIT')}</summary><pre id="xterm-license"></pre></details>
@@ -806,6 +809,10 @@ function renderTabs(revealActive = true) {
 // Захват указателя на постоянном контейнере позволяет вести вкладку за пределы её кнопки.
 const tabBar = document.querySelector('#tabs');
 const syncTabScroll=setupTabScroll(tabBar);
+const chooseInterfaceFont=setupInterfaceFont(readPreference,writePreference,()=>{
+ syncTabScroll();
+ tabBar.querySelector('.active')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+});
 setupPinnedTabs(tabBar,{
  state:()=>({root:currentRoot,tabs,views,blocked:busy||editorComposing}),
  close:id=>command('closeTab',id),
@@ -1432,6 +1439,10 @@ async function save(saveAs = false) {
  active.diskWarning='';path = doc.path; saved = snapshot; update(); if(renamed)spaceController.projects?.activate(path); void gitPanel.refresh(); void spaceController.refreshGit(path); setMode(mode); if(renamed)await rememberAll();else await remember(); return true;
 }
 async function command(name, tabId) {
+ if(name.startsWith('uiFont:')){
+  document.querySelectorAll('nav details').forEach(item=>item.open=false);
+  return chooseInterfaceFont(name);
+ }
  if(name.startsWith('language:')){
   document.querySelectorAll('nav details').forEach(item=>item.open=false);
   return chooseLanguage(name.slice(9),text=>{status.textContent=text;});
@@ -1599,6 +1610,7 @@ editor.addEventListener('scroll',()=>{
 });
 document.querySelectorAll('[data-command]').forEach(button=>button.onclick=()=>command(button.dataset.command));
 document.querySelectorAll('button[data-mode]').forEach(button=>button.onclick=()=>setMode(button.dataset.mode));
+document.querySelector('#openmono-license').textContent=openMonoLicense;
 document.querySelector('#lezer-license').textContent=lezerLicense;
 document.querySelector('#yaml-license').textContent=yamlLicense;
 document.querySelector('#client-licenses').textContent=clientLicenses;
@@ -1646,7 +1658,12 @@ function positionTopMenu(menu){
   menu.querySelector('[aria-pressed=true]').scrollIntoView?.({block:'nearest'});
   return;
  }
- if(ui.rect(list).right>ui.width-8){list.style.left='auto';list.style.right='0';}
+ if(ui.rect(list).right>ui.width-8){
+  list.style.left='auto';list.style.right='0';
+  // В узком окне переведённое меню может быть шире расстояния до его кнопки.
+  const left=ui.rect(list).left;
+  if(left<8)list.style.right=(left-8)+'px';
+ }
 }
 window.addEventListener('resize',()=>topMenus.filter(menu=>menu.open).forEach(positionTopMenu));
 for(const menu of topMenus) {

@@ -120,3 +120,53 @@ func TestLightPopupTheme(t *testing.T) {
 		t.Fatal(changes)
 	}
 }
+
+func TestInterfaceFontChecks(t *testing.T) {
+	a := New(nil, nil, nil)
+	var changes []bool
+	a.ConfigureMenuFont(func(mono bool) { changes = append(changes, mono) })
+	a.ConfigureMenuChecks(func([]string) bool { return true })
+	a.ConfigureGitMenu(func(bool) bool { return true })
+	c := a.Commands()
+	check := func(mono bool) {
+		t.Helper()
+		sub := a.Menu().Items[4].SubMenu.Items[1]
+		if sub.Label != "Шрифт интерфейса" || sub.SubMenu == nil || len(sub.SubMenu.Items) != 2 {
+			t.Fatal("Потеряно меню шрифта интерфейса")
+		}
+		for i, label := range []string{"Системный", "OpenMono Regular"} {
+			item := sub.SubMenu.Items[i]
+			if item.Label != label || item.Click == nil || !item.IsCheckbox() || item.Checked != ((i == 1) == mono) {
+				t.Fatal(label, item.Checked)
+			}
+		}
+	}
+	check(true)
+	c.SetMenuChecks([]string{"uiFont:openmono", "theme:light"})
+	check(true)
+	if len(changes) != 1 || !changes[0] {
+		t.Fatal("При первом открытии нужен OpenMono", changes)
+	}
+	c.SetGitMenuEnabled(true)
+	c.SetMenuChecks([]string{"uiFont:openmono", "theme:ocean", "toggleSheets"})
+	check(true)
+	c.SetMenuChecks([]string{"uiFont:system"})
+	check(false)
+	if len(changes) != 2 || !changes[0] || changes[1] {
+		t.Fatal("Лишняя смена шрифта при обновлении соседних пунктов", changes)
+	}
+	c.SetMenuChecks([]string{"uiFont:unknown"})
+	check(true)
+	if len(changes) != 3 || !changes[2] {
+		t.Fatal("Не восстановлен шрифт по умолчанию", changes)
+	}
+}
+
+func TestSavedSystemFontAtStartup(t *testing.T) {
+	a := New(nil, nil, nil)
+	a.ConfigureMenuFont(func(bool) { t.Fatal("Системный шрифт уже применён") })
+	a.Commands().SetMenuChecks([]string{"uiFont:system"})
+	if !a.Menu().Items[4].SubMenu.Items[1].SubMenu.Items[0].Checked {
+		t.Fatal("Потерян выбор системного шрифта")
+	}
+}

@@ -97,6 +97,7 @@ func main() {
 	app.ConfigureWindowTransparency(windoweffects.SetTransparency)
 	app.ConfigureWindowBlur(windoweffects.SetBlur)
 	app.ConfigureLightPopups(windoweffects.SetLightPopups)
+	app.ConfigureMenuFont(func(openMono bool) { windoweffects.SetMenuFont(openMono, assets) })
 	nativeMenu := app.Menu()
 	// В Windows системная строка не размещает кнопки справа. Меню и
 	// шпаргалки рисуем в одной строке WebView.

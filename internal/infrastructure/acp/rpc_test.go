@@ -15,7 +15,7 @@ import (
 // сообщения без сети, установки агентов и доступа к пользовательскому профилю.
 func fixture(agent, lines string) (*client, *bytes.Buffer) {
 	var sent bytes.Buffer
-	c := &client{agent: agent, root: "/project", scan: bufio.NewScanner(strings.NewReader(strings.TrimSpace(lines))), input: json.NewEncoder(&sent)}
+	c := &client{agent: agent, root: "/project", output: bufio.NewReader(strings.NewReader(strings.TrimSpace(lines))), input: json.NewEncoder(&sent)}
 	return c, &sent
 }
 

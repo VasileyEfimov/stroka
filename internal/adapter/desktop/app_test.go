@@ -279,7 +279,7 @@ func TestMenuChecks(t *testing.T) {
 	app.ConfigureGitMenu(func(bool) bool { return true })
 	c := app.Commands()
 	c.SetMenuChecks([]string{"toggleSheets", "terminalReader", "autosave60", "preview", "ideZoom:75", "theme:ocean", "gitLog", "systemLog", "save", "unknown"})
-	want := []string{"75%", "Просмотр", "Показать/скрыть шпаргалки", "Океан", "Log и Console", "Автоматически", "Системные логи", "Автосохранение каждую минуту", "Поддержка экранного диктора в терминале"}
+	want := []string{"75%", "Просмотр", "Показать/скрыть шпаргалки", "Океан", "Log и Console", "Автоматически", "OpenMono Regular", "Системные логи", "Автосохранение каждую минуту", "Поддержка экранного диктора в терминале"}
 	if !slices.Equal(got, want) {
 		t.Fatal(got)
 	}
@@ -306,7 +306,7 @@ func TestMenuChecks(t *testing.T) {
 		}
 	}
 	c.SetMenuChecks([]string{"autosaveOff"})
-	if !slices.Equal(got, []string{"Автоматически", "Без автосохранения"}) || app.Menu().Items[3].SubMenu.Items[0].Disabled {
+	if !slices.Equal(got, []string{"Автоматически", "OpenMono Regular", "Без автосохранения"}) || app.Menu().Items[3].SubMenu.Items[0].Disabled {
 		t.Fatal(got)
 	}
 }

@@ -1,5 +1,30 @@
 import {t} from './i18n.js';
 
+export function backgroundNumber(id){
+ const number=Number(/^permission-([1-9]\d*)$/.exec(id)?.[1]);
+ return Number.isSafeInteger(number)?number:0;
+}
+
+// В одном процессе клиента формы поступают последовательно. Для обычного
+// хода растёт ticket, для фоновой очереди менеджер нумерует сами события.
+// Повтор не открывает форму заново, даже если пользователь уже сменил режим.
+export function registerPermission(s,event){
+ const {id,ticket}=event;
+ if(event.agent&&event.root){
+  const number=backgroundNumber(id);
+  if(number){
+   if(number<=(s.lastBackgroundPermission||0))return false;
+   s.lastBackgroundPermission=number;
+   return true;
+  }
+ }else if(Number.isSafeInteger(ticket)&&ticket>0){
+  if(s.lastPermission?.id===id&&s.lastPermission.ticket>=ticket)return false;
+  s.lastPermission={id,ticket};
+  return true;
+ }
+ return ![s.permission,s.answering].some(p=>p&&p.id===id&&p.ticket===ticket);
+}
+
 // Подписи этих кнопок задаёт адаптер Stroka. Код решения, команда, пути
 // и пояснения внешнего клиента от языка интерфейса не зависят.
 const labels={

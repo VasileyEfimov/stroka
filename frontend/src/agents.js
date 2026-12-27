@@ -6,9 +6,11 @@ import {pinIcon} from './pin-icon.js';
 import {setupReplies} from './agent-replies.js';
 import {setupAgentVoice} from './agent-voice.js';
 import {setupTransfer} from './agent-transfer.js';
-import {setupPermission,permissionNotice} from './agent-permission.js';
+import {setupPermission,permissionNotice,registerPermission} from './agent-permission.js';
+import {setupAgentTrust} from './agent-trust.js';
 import {recordOperation,renderResponse,chatIcon} from './agent-cards.js';
 import {setupAgentDiagrams} from './agent-diagrams.js';
+import {setupAgentStatus} from './agent-status.js';
 import {petyaAside} from './agent-aside.js';
 import {setupAgentIndicators} from './agent-indicators.js';
 import {attachmentLabel,controlsMarkup,setupAgentControls,messageWithFiles} from './agent-controls.js';
@@ -85,6 +87,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   </div>
   <div class="agent-heading"><button class="agent-select" data-hint aria-label="${htmlT('Выбрать агента')}">${symbol}<b></b>⌄</button>
    <span class="agent-project"></span></div>
+  <div class="agent-history-note" role="status"></div>
   <div class="agent-log"></div>
   <details class="agent-children" hidden><summary>${htmlT('Субагенты')}</summary><div class="agent-children-list"></div></details>
   <div class="agent-actions">
@@ -116,6 +119,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
  const login=q('.agent-login'),auth=q('.agent-auth'),secret=q('.agent-key input'),link=q('.agent-link'),permission=setupPermission(panel,decide);
  const chats=q('.agent-chats'),history=q('.agent-history'),list=q('.agent-list'),more=q('.agent-more');
  const notice=permissionNotice(api);
+ const showStatus=setupAgentStatus(q('.agent-status'));
  const remark=petyaAside(q('.agent-joke'));
  const indicators=setupAgentIndicators(q('.agent-indicator canvas'));
  // Иконка и реплики принадлежат переписке. Окончание первого RPC
@@ -153,6 +157,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
  }
  const sessions=new Map(),requests=new Map();
  let agent=readPreference('stroka.agent'),current,space='',available={},seq=0;
+ const trust=setupAgentTrust(q('.agent-trust'),()=>current);
  const chatKey=(name,root)=>'stroka.agent-chat:'+name+':'+root;
  function rememberChat(s,id){
   if(s.root&&id)writePreference(chatKey(s.agent,s.root),id);
@@ -180,7 +185,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
  // Черновик остаётся доступен, пока пользователь выбирает ответ.
  function waitingPermission(s){
   const form=s.permission||s.answering;
-  return !!form?.chat&&form.chat===s.chat&&['opencode','deepseek'].includes(s.agent);
+  return !!form?.chat&&form.chat===(s.chat||s.startedChat)&&['opencode','deepseek'].includes(s.agent);
  }
  function indicate(){
   const pending=[...sessions.values()].find(s=>s.permission||s.url);
@@ -200,18 +205,15 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   if(panel.hidden||!s)return;
   children(s);
   const missing=available[agent]===false;
+  trust.render(s,!s.root||missing||s.restoring||s.stopping||s.readOnly||s.disconnecting||s.id&&!s.sending);
   const waiting=!!s.queue[0]?.steering;
   aside(s);
-  q('.agent-status').textContent=!s.root?t('Откройте пространство или файл на диске.'):missing?
-   t('Не найден клиент {0}. Установите его и проверьте PATH.',agent==='deepseek'?'opencode':agent):s.status;
+  showStatus(s,missing);
   login.hidden=!['qwen','codex'].includes(agent)||!s.needsLogin;
   const locked=voice.active||s.pending||(s.id&&!s.sending)||s.stopping||!s.root||missing||s.readOnly;
   for(const button of panel.querySelectorAll('.agent-options button'))button.disabled=!!locked;
   q('.agent-add').disabled=voice.finishing||!!s.login||!!s.readOnly;
   q('.agent-options').classList.toggle('busy',!!s.pending);
-  if(s.permission?.error)q('.agent-status').textContent=s.permission.error;
-  else if(s.nextSettings?.size&&!s.status)q('.agent-status').textContent=t('Новые параметры — со следующего запроса');
-  if(s.pending&&!s.loadingChildren&&!s.status)q('.agent-status').textContent=t('Загружаем параметры…');
   login.disabled=voice.active||waiting||!!s.id||!!s.pending||!s.root||missing;
   q('.agent-new').disabled=waiting||!!s.id||!!s.pending;
   chats.disabled=waiting||!!s.id||!!s.pending||!s.root||missing;
@@ -231,7 +233,6 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   if(s.readOnly){
    submit.disabled=true;
    input.placeholder=t('Чат открыт для просмотра');
-   if(!s.status)q('.agent-status').textContent=t('Codex не возобновил сеанс. Доступен просмотр истории. Откройте чат повторно после завершения работы в другом клиенте.');
   }
  }
  function hideHistory(){
@@ -246,7 +247,8 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   picker.hidden=true;
  }
  function sync(startup=false){
-  const project=workspace();
+  const project=workspace(),root=directory();
+  trust.sync(agent,root,project!==space);
   if(project!==space){
    voice.cancel();
    space=project;
@@ -261,7 +263,6 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
    }
   }
   if(panel.hidden)return;
-  const root=directory();
   if(current?.agent===agent&&current.root===root)return;
   voice.cancel();
   dismiss();
@@ -334,6 +335,9 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   const project=q('.agent-project');
   project.textContent=last(root)||t('Нет проекта');
   project.dataset.hint=root;
+  // Пометка остаётся над лентой при прокрутке и не участвует в нумерации страниц.
+  q('.agent-history-note').textContent=agent==='codex'&&current.history[0]?.historyTruncated?
+   t('Показана последняя часть чата. Полная история осталась в Codex.'):'';
   input.value=current.draft;
   replies.clear();
   timeline.replace(current.history,agent);
@@ -603,6 +607,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
    return;
   }
   if(event.kind==='permissionClosed'){
+   if(background)registerPermission(s,event);
    notice.clear(event.id);
    if(s.answering?.id===event.id)s.answering=null;
    if(s.permission?.id===event.id)s.permission=null;
@@ -610,15 +615,13 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
    if(event.chat===s.chat&&['opencode','deepseek'].includes(s.agent))drain(s);
    return;
   }
-  if(background&&event.kind==='permission'){
-   const name=event.chat===s.chat?s.title:s.saved.get(event.chat)?.title;
-   event.text=t('Чат · {0}',name||event.chat)+'\n'+event.text;
-  }
   if(event.kind==='session'&&s.sending){
+   checkChat(s,event.text);
    s.startedChat=event.text;
    rememberChat(s,s.startedChat);
    return;
   }
+  if(event.kind==='permission'&&!registerPermission(s,event))return;
   if(s.stopping)return;
   if((event.kind==='children'||event.kind==='childrenFailed')&&s.sending&&event.text===(s.chat||s.startedChat)){
    s.turnChildren=event.kind==='children';
@@ -632,16 +635,17 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   if(event.kind==='text'&&!s.login){answer(s,event.text);return;}
   if(event.kind==='auth'&&s.login){s.url=event.text;s.status=t('Ожидаем подтверждения входа…');}
   if(event.kind==='permission'&&!s.login){
-   if(s.permission?.id===event.id&&s.permission.ticket===event.ticket)return;
-   const focused=document.hasFocus()&&!panel.hidden&&
-    (panel.contains(document.activeElement)||picker.contains(document.activeElement));
-   if(!focused)notice.show(event.id,names[s.agent]+' · '+last(s.root));
-   s.permission=event;
-   indicate();
-   if(s===current){
-    status();
-    if(focused){dismiss();permission.focus();}
+   if(!Array.isArray(event.choices)||event.choices.some(c=>typeof c?.value!=='string'||!c.value)){
+    event={...event,choices:[]};
    }
+   if(background){
+    const name=event.chat===s.chat?s.title:s.saved.get(event.chat)?.title;
+    event={...event,text:t('Чат · {0}',name||event.chat)+'\n'+event.text};
+   }
+   const automatic=trust.allows(s,event);
+   s.permission=event;
+   if(automatic)void decide(event,'once',s);
+   else showPermission(s);
    return;
   }
   if(event.kind==='ready'){
@@ -656,6 +660,10 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   indicate();
   if(s===current)status();
  });
+ function checkChat(s,id){
+  const chat=s.chat||s.startedChat;
+  if(chat&&chat!==id)trust.reset(s);
+ }
  async function run(isLogin,key='',s=current,queued=null){
   if(!s.root||s.id||s.pending||!isLogin&&(s.readOnly||waitingPermission(s)))return;
   const id=requestID();
@@ -664,6 +672,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   const job=isLogin?null:queued||takeMessage(s);
   const textBefore=job?.draft||'';
   const text=messageWithFiles(textBefore.trim(),job?.files||[]);
+  if(isLogin)trust.reset(s);
   if(s===current)dismiss();
   let success=false;
   if(!queued)s.paused=false;
@@ -695,6 +704,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
     const prompt=job.contexts?.length?await withContext(api(),text,job.contexts):text;
     if(s.stopping)throw Error(t('Остановлено.'));
     const result=await api().AgentSend(id,s.agent,s.root,prompt,s.chat);
+    checkChat(s,result.chat);
     s.chat=result.chat;s.needsLogin=false;
     rememberChat(s,s.chat);
     // Уведомление об отказе может прийти уже после ответа Wails.
@@ -729,6 +739,8 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
    requests.delete(id);
    indicate();
    if(s.permission?.id===id)s.permission=null;
+   // При ошибке первого хода следующий запрос может создать другой чат.
+   if(!s.chat)trust.reset(s);
    s.id=s.url=s.startedChat=null;s.login=false;s.stopping=false;s.sending=false;
    s.turnChildren=false;
    if(!s.chat)s.hasChildren=false;
@@ -756,10 +768,12 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   if(voice.active)return voice.finish();
   if(!current.id)return run(false);
   const s=current;
+  trust.reset(s);
   s.stopping=true;s.paused=true;s.status=t('Останавливаем…');status();
   api().AgentStop(s.id).catch(()=>{s.stopping=false;s.status=t('Не удалось остановить запрос');status();});
  };
  function switchChat(s,id,title,lines){
+  trust.reset(s);
   if(s===current)voice.cancel();
   const previous={title:s.title,history:s.history,work:s.work,childStates:s.childStates,hasChildren:s.hasChildren,draft:s.draft,files:s.files,contexts:s.contexts,usage:s.usage,queue:s.queue,updated:Date.now()/1000};
   if(s.chat)s.saved.set(s.chat,previous);
@@ -850,6 +864,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
  }
  async function openChat(s,chat){
   if(s.id||s.pending||s!==current)return;
+  trust.reset(s);
   voice.cancel();
   dismiss();
   s.id=requestID();s.status=t('Открываем чат…');status();
@@ -857,7 +872,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
    const lines=await api().AgentLoad(s.id,s.agent,s.root,chat.id);
    switchChat(s,chat.id,chat.title,lines);
   }catch(error){if(loginRequired(error))s.needsLogin=true;s.status=agentError(error);}
-  finally{s.id=null;if(current===s)status();}
+  finally{s.id=null;s.stopping=false;if(current===s)status();}
  }
  async function fetchChats(cursor=''){
   const s=current;
@@ -892,19 +907,22 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   }catch(error){
    if(loginRequired(error))s.needsLogin=true;
    if(s===current)list.textContent=agentError(error);
-  }finally{s.id=null;if(current===s)status();}
+  }finally{s.id=null;s.stopping=false;if(current===s)status();}
  }
  chats.onclick=()=>history.hidden?fetchChats():hideHistory();
  q('.agent-disconnect').onclick=async()=>{
   const s=current;
   if(s.id)return;
+  trust.reset(s);
+  s.disconnecting=true;status();
   dismiss();
   try{
    await api().AgentReset(s.agent,s.root);
    writePreference(chatKey(s.agent,s.root),'');
-   s.disconnecting=true;switchChat(s,'','',[]);s.disconnecting=false;
+   switchChat(s,'','',[]);
    s.saved.clear();indicate();s.usage=null;s.needsLogin=false;controls.usage(s);
-  }catch(error){s.status=agentError(error);status();}
+  }catch(error){s.status=agentError(error);}
+  finally{s.disconnecting=false;if(current===s)status();}
  };
  login.onclick=()=>{
   const show=auth.hidden;
@@ -928,12 +946,23 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   }
   status();
  };
- async function decide(request,choice){
-  const s=current;
+ function showPermission(s,notify=true){
+  const focused=s===current&&document.hasFocus()&&!panel.hidden&&
+   (panel.contains(document.activeElement)||picker.contains(document.activeElement));
+  if(notify&&!focused)notice.show(s.permission.id,names[s.agent]+' · '+last(s.root));
+  indicate();
+  if(s===current){
+   status();
+   if(focused&&(notify||document.activeElement===input)){dismiss();permission.focus();}
+  }
+ }
+ async function decide(request,choice,automaticFor){
+  const s=automaticFor||current;
   if(!s||s.permission!==request||s.stopping)return;
   notice.clear(request.id);
   s.permission=null;s.answering=request;
-  indicate();status();input.focus();
+  if(!automaticFor){indicate();status();input.focus();}
+  else if(s===current)updateSend();
   try{
    if(!await api().AgentAnswer(request.id,request.ticket,choice))throw Error();
    drain(s);
@@ -941,12 +970,13 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
    if(s.answering!==request||(!request.agent&&s.id!==request.id)||s.permission||s.stopping)return;
    s.permission=request;
    request.error=t('Не удалось передать решение. Повторите выбор.');
-   indicate();
-   if(s===current){
-    status();
-    if(document.activeElement===input)permission.focus();
+   showPermission(s,!!automaticFor);
+  }finally{
+   if(s.answering===request&&!waitingPermission(s)){
+    s.answering=null;
+    if(s===current)replies.update();
    }
-  }finally{if(s.answering===request&&!waitingPermission(s))s.answering=null;}
+  }
  }
  const restoreLayout=panelLayout(panel,readPreference,writePreference,dismiss);
  return {sync,tabDrop:transfer.tabDrop,clearDrop:transfer.clear};

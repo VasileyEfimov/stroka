@@ -47,6 +47,15 @@ func (x *exchange) call(method string, params object, result any) error {
 	}
 	x.seq++
 	id := strconv.Itoa(x.seq)
+	// Читатель stdout может уже ждать байты следующего события. Объявляем
+	// ID до записи в канал, снимаем при любом исходе RPC.
+	if x.agent == "codex" {
+		switch method {
+		case "thread/turns/list", "thread/resume", "thread/read", "thread/list":
+			x.historyRequest.Store(int64(x.seq))
+			defer x.historyRequest.Store(0)
+		}
+	}
 	if err := x.send(object{"jsonrpc": "2.0", "id": x.seq, "method": method, "params": params}); err != nil {
 		return err
 	}
@@ -63,11 +72,9 @@ func (x *exchange) read(id string, result any) error {
 				return x.stream.err
 			}
 		} else {
-			if !x.scan.Scan() {
-				return x.scanError()
-			}
-			if json.Unmarshal(x.scan.Bytes(), &msg) != nil {
-				return errProtocol
+			var err error
+			if msg, err = x.receive(); err != nil {
+				return err
 			}
 		}
 		if x.acceptSteer(msg) {
@@ -111,13 +118,6 @@ func (x *exchange) read(id string, result any) error {
 		}
 		return nil
 	}
-}
-
-func (x *client) scanError() error {
-	if x.scan.Err() != nil {
-		return errors.New("Не удалось прочитать ответ CLI. Максимальный размер события 8 МиБ")
-	}
-	return errors.New("Клиент завершился. Проверьте его установку и авторизацию в терминале")
 }
 
 func (x *exchange) initialize() error {

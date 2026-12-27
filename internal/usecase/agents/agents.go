@@ -44,11 +44,12 @@ type Page struct {
 	Cursor    string  `json:"cursor"`
 }
 type Line struct {
-	HasChildren bool   `json:"hasChildren,omitempty"`
-	Steered     bool   `json:"steered,omitempty"`
-	ReadOnly    bool   `json:"readOnly,omitempty"`
-	Kind        string `json:"kind"`
-	Text        string `json:"text"`
+	HistoryTruncated bool   `json:"historyTruncated,omitempty"`
+	HasChildren      bool   `json:"hasChildren,omitempty"`
+	Steered          bool   `json:"steered,omitempty"`
+	ReadOnly         bool   `json:"readOnly,omitempty"`
+	Kind             string `json:"kind"`
+	Text             string `json:"text"`
 }
 type Result struct {
 	HasChildren bool   `json:"hasChildren,omitempty"`
@@ -76,6 +77,7 @@ type Event struct {
 type key struct{ agent, root string }
 type session struct {
 	changing bool
+	stopping bool
 	steer    func(string) (bool, error)
 	client   Client
 	id       string
@@ -240,7 +242,14 @@ func (m *Manager) Run(id, agent, root, text, chat string, emit func(Event)) (res
 			flush()
 			reply := make(chan string, 1)
 			m.mu.Lock()
-			s.ticket++
+			if ctx.Err() != nil {
+				m.mu.Unlock()
+				return Skip
+			}
+			// Старый ответ остаётся недействительным даже при повторном
+			// использовании id после переподключения или смены клиента.
+			m.nextPermission++
+			s.ticket = m.nextPermission
 			ticket := s.ticket
 			s.reply, s.choices = reply, choices
 			m.mu.Unlock()
@@ -291,7 +300,8 @@ func (m *Manager) withClient(id, agent, root, secret string, login bool, run fun
 	}
 	k := key{agent, filepath.Clean(root)}
 	m.mu.Lock()
-	if m.closed || m.find(id) != nil {
+	// Пространство идентификаторов фоновых форм принадлежит менеджеру.
+	if m.closed || strings.HasPrefix(id, permissionPrefix) || m.find(id) != nil {
 		m.mu.Unlock()
 		return errors.New("Окно закрыто или запрос уже запущен")
 	}
@@ -312,6 +322,14 @@ func (m *Manager) withClient(id, agent, root, secret string, login bool, run fun
 		m.mu.Unlock()
 		return errors.New("Дождитесь ответа агента")
 	}
+	// При повторном входе старые запросы прав остаются привязаны
+	// к прежнему процессу, даже пока он ещё завершает работу.
+	var previous Client
+	if login && s.client != nil {
+		previous = s.client
+		s = &session{}
+		m.sessions[k] = s
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.steer = nil
 	s.id, s.cancel = id, cancel
@@ -320,11 +338,8 @@ func (m *Manager) withClient(id, agent, root, secret string, login bool, run fun
 	defer m.wg.Done()
 	defer cancel()
 	var err error
-	if login && s.client != nil {
-		s.client.Close()
-		m.mu.Lock()
-		s.client = nil
-		m.mu.Unlock()
+	if previous != nil {
+		previous.Close()
 	}
 	if s.client == nil {
 		var cli Client
@@ -377,7 +392,7 @@ func (m *Manager) Answer(id string, ticket int, choice string) bool {
 		return m.answerBackground(id, ticket, choice, p)
 	}
 	s := m.find(id)
-	if s == nil || s.reply == nil || s.ticket != ticket {
+	if s == nil || s.stopping || s.reply == nil || s.ticket != ticket {
 		return false
 	}
 	if choice != Skip && !slices.ContainsFunc(s.choices, func(o Choice) bool { return o.Value == choice }) {
@@ -392,6 +407,7 @@ func (m *Manager) Stop(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s := m.find(id); s != nil {
+		s.stopping = true
 		s.cancel()
 	}
 }

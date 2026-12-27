@@ -28,6 +28,7 @@
 .agent-select svg,.agent-answer svg{width:15px;height:15px;color:var(--accent)}
 .agent-project{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
 .agent-project::before{content:"";display:inline-block;width:11px;height:7px;border:1px solid currentColor;border-radius:2px;box-shadow:-2px -3px 0 -2px currentColor;margin-right:6px}
+.agent-history-note{padding:0 15px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 .agent-log{font-size:13px;min-height:0;flex:1;overflow:auto;contain:strict;overflow-anchor:none;padding:10px 15px;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text}
 .agent-page{display:flow-root}
 .agent-snapshot{position:absolute;top:0;left:0;pointer-events:none;user-select:none;visibility:hidden}
@@ -56,13 +57,12 @@
 @container (min-width:460px){
  .agent-decisions:not(:has(> :nth-child(4),small)){flex-direction:row;justify-content:center}
 }
-.agent-status{color:var(--muted);max-height:5em;overflow:auto;user-select:text}
 .agent-composer{margin:10px 13px 13px;border:1px solid var(--border);background:var(--preview);border-radius:11px;padding:6px 9px}
 .agent-composer,.agent-tools,.agent-options{cursor:text}
 .agent-composer:focus-within{border-color:var(--accent)}
 #agents textarea{min-height:30px;font:13px/1.4 system-ui;padding:4px;color:var(--text);background:transparent;white-space:pre-wrap;caret-color:currentColor;-webkit-text-fill-color:currentColor}
 #agents textarea::placeholder{color:var(--muted)}
-#agents .agent-send{width:24px;height:24px;margin-left:auto;display:grid;place-items:center;flex:none;padding:0;background:var(--accent);color:var(--editor);border-radius:7px}
+#agents .agent-send{width:24px;height:24px;display:grid;place-items:center;flex:none;padding:0;background:var(--accent);color:var(--editor);border-radius:7px}
 #agents .agent-send:hover:enabled{background:var(--accent);filter:brightness(1.13)}
 @media(max-height:520px){.agent-top{height:29px}.agent-heading{padding-block:2px}.agent-composer{margin-block:4px;padding-block:2px}}
 #agents .agent-chats{display:flex;align-items:center;gap:6px;min-width:0;margin-right:auto;font-size:13px;text-align:left}
@@ -90,7 +90,8 @@
 .agent-edge:is(.w,.nw,.sw){left:-3px}
 .agent-edge:is(.e,.ne,.se){right:-3px}
 .agent-floating .agent-edge.se::after{content:"";position:absolute;inset:0 4px 4px 0;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);border-bottom-right-radius:7px}
-.agent-brand{border-right:1px solid color-mix(in srgb,var(--text) 32%,transparent);padding-right:10px;color:var(--c);font-size:13px;white-space:nowrap;letter-spacing:.015em;font-weight:600}
+.agent-brand,.agent-joke::before{color:var(--c);font-weight:700;font-synthesis:weight}
+.agent-brand{border-right:1px solid color-mix(in srgb,var(--text) 32%,transparent);padding-right:10px;font-size:13px;white-space:nowrap;letter-spacing:.015em}
 .agent-heading{gap:7px;padding-left:13px}
 .agent-project{margin-left:auto}
 .agent-composer{min-width:0;flex:none}
@@ -147,17 +148,20 @@
 .agent-usage svg{width:19px;height:19px;transform:rotate(-90deg);stroke:color-mix(in srgb,var(--text) 17%,transparent)}
 .agent-usage circle:last-child{stroke:var(--c);transition:stroke-dasharray .22s}
 .agent-usage.near-limit circle:last-child{stroke:var(--unsaved-file)}
-#agents .agent-usage:not([hidden])+.agent-send{margin-left:2px}
+#agents .agent-trust{flex:none;display:grid;place-items:center;padding:3px;color:var(--muted)}
+#agents .agent-usage[hidden]+.agent-trust{margin-left:auto}
+#agents .agent-trust svg{width:19px;height:19px}
+#agents .agent-trust[aria-pressed=true]{color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent)}
+.agent-trust[aria-pressed=true] .agent-ask,.agent-trust[aria-pressed=false] .agent-check{display:none}
+#agents .agent-trust:focus-visible{outline:2px solid var(--c);outline-offset:1px}
 #agents :is(.agent-detail,.agent-add-menu){position:absolute;z-index:3;left:13px;right:13px;bottom:51px;flex-direction:column;align-items:stretch;max-height:calc(100% - 94px);padding:12px;gap:10px;font-size:13px;overflow:auto;overflow-wrap:anywhere}
 #agents .agent-add-menu{right:auto;padding:5px;gap:2px;min-width:174px}
 #agents .agent-add-menu button{text-align:left;padding:7px 11px;font-size:13px}
 .agent-queue{flex:none;max-height:80px;margin:6px 13px 0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;overflow:auto}
 .agent-attachments{overflow:auto;padding-bottom:3px}
 #agents :is(.agent-attachments,.agent-queue,.agent-detail) button{background:var(--active);text-align:left;color:var(--text);flex:none;max-width:100%}
-#agents .agent-status{font-size:12px;overflow-wrap:anywhere}
-.agent-aside{display:flex;align-items:flex-start;gap:5px;font-size:12px;color:var(--muted);line-height:1.45}
-.agent-joke::before{content:attr(data-host) " · ";color:var(--c);font-weight:600}
-.agent-indicator{order:-1;flex:none;width:15px;height:15px;margin-top:1px;overflow:hidden}
+.agent-joke::before{content:attr(data-host) " · "}
+.agent-indicator{order:-1;overflow:hidden}
 .agent-indicator canvas{display:block;width:calc(100% * var(--frames));height:100%}
 .agent-joke:empty,.agent-joke:empty+.agent-indicator{display:none}
 @media(prefers-reduced-motion:no-preference){

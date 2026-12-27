@@ -1,0 +1,32 @@
+/* Исходный TTF используется и нативным меню GTK. Без обращения к сети
+   и без подмены локально установленным вариантом другой ширины. */
+@font-face{
+ font-family:OpenMono;
+ src:url('/fonts/OpenMono-Regular.ttf') format('truetype');
+ font-style:normal;
+ font-weight:400;
+ font-display:swap;
+}
+
+/* Семейство назначается элементам управления, не корню окна.
+   Текст документа, чата, терминала, сравнения и данных остаётся прежним. */
+:root[data-ui-font=openmono] :is(
+ header,footer,.tabs-bar,.tab-caption,.menu,.menu kbd,.workspace-context,.settings-panel,
+ button,summary,select,[role=tab],[role=menuitem],.stroka-hint,
+ dialog h2,dialog h3,dialog label,#about,.panel-title,.file-tree,.workspace-root,
+ .navigation-actions,.workspace-controls,.workspace-switch,.calendar-controls,.calendar-grid,
+ .diagnostic-title,.diagnostic-title b,.diagnostic-columns,.sheet-head,.sheet-head b,.sheet-actions,.mindmap-toolbar,
+ .terminal-toolbar,.git-bar,.git-section-title,.git-tool-tabs,.git-tool-tabs b,
+ .log-filters,.log-detail-tools,.merge-title,.merge-tools,.git-badge,
+ .agent-top,.agent-top b,.agent-heading,.agent-heading b,.agent-choice-menu,
+ .agent-choice-heading b,.agent-choice[aria-selected=true]>span,.agent-tools,.agent-history-note,
+ .agent-child-title,.agent-joke,.agent-status,.agent-actions>b,.agent-permission>b,.agent-detail b,
+ #agents .agent-options button,.agent-options button[data-option],
+ .client-caption,.client-caption b,.client-bar,.client-bar b,.client-tabs,.client-query-bar,.client-page,
+ .client-dialog legend,.client-welcome,.client-grid thead th,.db-catalogue small
+):not(:where(#preview *,#minimap-content *,.client-grid tbody *,.agent-log *,.agent-child-answer *,.git-preview *,.log-entry,.log-entry *,.console-lines *,.sheet-body *)){
+ font-family:OpenMono,system-ui,sans-serif;
+ font-weight:400;
+ font-synthesis:none;
+ font-variant-ligatures:none;
+}

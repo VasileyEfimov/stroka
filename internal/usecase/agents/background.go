@@ -14,6 +14,8 @@ type BackgroundAsk func(done <-chan struct{}, chat, detail string, choices []Cho
 
 type BackgroundUpdate func(kind, chat, turn, text string)
 
+const permissionPrefix = "permission-"
+
 // Один номер изменения позволяет сопоставить снимок и живое событие.
 type ChildProgress struct {
 	State   string `json:"state"`
@@ -41,6 +43,21 @@ type pendingPermission struct {
 	owner   *session
 	choices []Choice
 	reply   chan string
+	done    <-chan struct{}
+}
+
+// Вызывается под m.mu. Между отзывом запроса клиентом и удалением
+// из карты ответ уже недопустим, даже если интерфейс ещё видит форму.
+func (p pendingPermission) active(m *Manager) bool {
+	if m.closed || p.owner.stopping || m.sessions[p.scope] != p.owner {
+		return false
+	}
+	select {
+	case <-p.done:
+		return false
+	default:
+		return true
+	}
 }
 
 func (m *Manager) watch(s *session, agent, root string, emit func(Event)) {
@@ -52,24 +69,24 @@ func (m *Manager) watch(s *session, agent, root string, emit func(Event)) {
 	}
 	scope := key{agent, filepath.Clean(root)}
 	watcher.WatchBackground(func(done <-chan struct{}, chat, detail string, choices []Choice) string {
+		p := pendingPermission{scope, s, choices, make(chan string, 1), done}
 		m.mu.Lock()
-		if m.closed || m.sessions[scope] != s {
+		if !p.active(m) {
 			m.mu.Unlock()
 			return Skip
 		}
 		m.nextPermission++
-		id := "permission-" + strconv.Itoa(m.nextPermission)
-		reply := make(chan string, 1)
+		id := permissionPrefix + strconv.Itoa(m.nextPermission)
 		if m.background == nil {
 			m.background = make(map[string]pendingPermission)
 		}
-		m.background[id] = pendingPermission{scope, s, choices, reply}
+		m.background[id] = p
 		m.mu.Unlock()
 		event := Event{ID: id, Ticket: 1, Kind: "permission", Text: detail, Choices: choices, Agent: agent, Root: root, Chat: chat}
 		emit(event)
 		choice := Skip
 		select {
-		case choice = <-reply:
+		case choice = <-p.reply:
 		case <-done:
 		}
 		m.mu.Lock()
@@ -91,10 +108,7 @@ func (m *Manager) watch(s *session, agent, root string, emit func(Event)) {
 
 // Ответ принимается ровно один раз и только пока подключён тот же клиент.
 func (m *Manager) answerBackground(id string, ticket int, choice string, p pendingPermission) bool {
-	if ticket != 1 || m.closed || (choice != Skip && !slices.ContainsFunc(p.choices, func(c Choice) bool { return c.Value == choice })) {
-		return false
-	}
-	if m.sessions[p.scope] != p.owner {
+	if ticket != 1 || !p.active(m) || (choice != Skip && !slices.ContainsFunc(p.choices, func(c Choice) bool { return c.Value == choice })) {
 		return false
 	}
 	delete(m.background, id)

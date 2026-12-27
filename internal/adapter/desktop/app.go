@@ -45,6 +45,7 @@ type App struct {
 	saveLanguage       func(string) error
 	checked            map[string]bool
 	menuChecks         func([]string) bool
+	menuFont           func(bool)
 	gitEnabled         bool
 	gitMenu            func(bool) bool
 	terminals          *usecase.Terminals
@@ -167,6 +168,10 @@ func (a *App) menu(gitEnabled bool) *menu.Menu {
 		sub := root.AddSubmenu(a.t(group.label))
 		if group.key == "settings" {
 			a.languageMenu(sub, func(command string) { runtime.EventsEmit(a.ctx, "command", command) })
+			font := sub.AddSubmenu(a.t("Шрифт интерфейса"))
+			mono := a.useOpenMono()
+			font.AddCheckbox(a.t("Системный"), !mono, nil, func(_ *menu.CallbackData) { runtime.EventsEmit(a.ctx, "command", "uiFont:system") })
+			font.AddCheckbox("OpenMono Regular", mono, nil, func(_ *menu.CallbackData) { runtime.EventsEmit(a.ctx, "command", "uiFont:openmono") })
 		}
 		if group.key == "view" {
 			zoom := sub.AddSubmenu(a.t("Масштаб IDE"))
@@ -194,6 +199,9 @@ func (a *App) menu(gitEnabled bool) *menu.Menu {
 
 func (a *App) ConfigureGitMenu(update func(bool) bool)        { a.gitMenu = update }
 func (a *App) ConfigureMenuChecks(update func([]string) bool) { a.menuChecks = update }
+func (a *App) ConfigureMenuFont(update func(bool))            { a.menuFont = update }
+
+func (a *App) useOpenMono() bool { return !a.checked["uiFont:system"] }
 
 // Состояние определяет интерфейс окна, включая выбор через кнопки вне меню.
 // В GTK передаём только подписи из локальной модели меню. Снимок хранится
@@ -202,9 +210,15 @@ func (c *Commands) SetMenuChecks(commands []string) {
 	a := c.app
 	a.menuMu.Lock()
 	defer a.menuMu.Unlock()
+	// До первого снимка меню уже отмечено значение по умолчанию,
+	// но GTK ещё не загружал шрифт.
+	wasMono := a.checked != nil && a.useOpenMono()
 	a.checked = make(map[string]bool, len(commands))
 	for _, name := range commands {
 		a.checked[name] = true
+	}
+	if mono := a.useOpenMono(); a.menuFont != nil && mono != wasMono {
+		a.menuFont(mono)
 	}
 	a.refreshMenuChecks()
 }

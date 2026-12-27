@@ -38,6 +38,13 @@ export const controlsMarkup=`
    <svg viewBox="0 0 24 24" fill="none" stroke-width="3"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="0 100"/></svg>
    <span>—</span>
   </button>
+  <button type="button" class="agent-trust" aria-label="${htmlT('Доверять агенту')}" aria-pressed="false">
+   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+    <path d="M12 2 3.5 5.5V11c0 5.1 3.4 8.5 8.5 11 5.1-2.5 8.5-5.9 8.5-11V5.5Z"/>
+    <path class="agent-ask" d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1-1.5 2m0 3v.1"/>
+    <path class="agent-check" d="m8 12 2.7 2.7 5.6-6"/>
+   </svg>
+  </button>
   <button class="agent-send"></button>
  </div>`;
 

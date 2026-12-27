@@ -141,12 +141,12 @@ nav .menu :is([data-command=toggleWorkspaceMinimap],[data-command=terminalReader
 .theme-options{max-height:260px;overflow:auto;padding-left:12px}
 .theme-options button[aria-pressed=true],.ide-zoom button[aria-pressed=true]{background:var(--active)}
 nav .menu{width:max-content;max-width:calc(var(--ide-width,100vw) - 16px);max-height:calc(100vh - 60px);overflow:auto}
-.language-menu summary{font-size:13px;padding:8px 10px}
-.language-menu summary::after{content:"▸";float:right;color:var(--muted)}
-.language-menu[open] summary::after{content:"▾"}
+.language-menu summary,.interface-font summary{font-size:13px;padding:8px 10px}
+.language-menu summary::after,.interface-font summary::after{content:"▸";float:right;color:var(--muted)}
+.language-menu[open] summary::after,.interface-font[open] summary::after{content:"▾"}
 .language-menu>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;margin:4px 0}
 .language-menu button:first-child{grid-column:span 2}
-.language-menu button[aria-pressed=true]{background:var(--active)}
+.language-menu button[aria-pressed=true],.interface-font button[aria-pressed=true]{background:var(--active)}
 nav .menu details:not([open]) summary:not(:hover){background:none}
 .ide-zoom summary::after{content:attr(data-value) " ▸";float:right;color:var(--muted)}
 .ide-zoom[open] summary::after{content:attr(data-value) " ▾"}

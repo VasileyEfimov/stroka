@@ -11,6 +11,8 @@ type Choice struct {
 	Value       string `json:"value"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	// Только разовое разрешение, однозначно распознанное адаптером клиента.
+	AutoApprove bool `json:"autoApprove,omitempty"`
 }
 type Control struct {
 	ID      string   `json:"id"`

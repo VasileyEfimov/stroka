@@ -501,6 +501,51 @@ test('Ctrl+колесо масштабирует только просмотр �
 });
 
 
+test('Шрифт интерфейса — мгновенная смена, перезапуск, системное меню и соседние окна',async()=>{
+ const key='stroka.ui-font',updates=[];
+ const bridge={SetMenuChecks:async checks=>updates.push([...checks].filter(name=>name.startsWith('uiFont:')))};
+ const {dom,doc,editor,window}=setup(bridge,{'stroka.theme':'light','stroka.ide-zoom':'90'});
+ const item=name=>doc.querySelector('[data-command="uiFont:'+name+'"]');
+ const selected=()=>[...doc.querySelectorAll('.interface-font [aria-pressed=true]')].map(b=>b.textContent);
+ try{
+  await tick();
+  assert.equal(doc.querySelector('nav .interface-font summary').textContent,'Шрифт интерфейса');
+  assert.equal(window.localStorage.getItem(key),null);
+  assert.equal(doc.documentElement.dataset.uiFont,'openmono');
+  assert.deepEqual(selected(),['OpenMono Regular']);
+  assert.deepEqual(updates.at(-1),['uiFont:openmono']);
+  assert.match(doc.querySelector('#openmono-license').textContent,/SIL OPEN FONT LICENSE Version 1\.1/);
+  editor.value='Правка без сохранения';editor.dispatchEvent(new window.Event('input'));
+  editor.setSelectionRange(2,6);
+  item('system').click();await tick();
+  assert.deepEqual(selected(),['Системный']);
+  assert.deepEqual(updates.at(-1),['uiFont:system']);
+  assert.equal(window.localStorage.getItem(key),'system');
+  assert.equal(doc.documentElement.dataset.uiFont,'system');
+  assert.equal(doc.documentElement.dataset.theme,'light');
+  assert.equal(doc.body.style.zoom,'0.9');
+  assert.equal(doc.querySelector('#editor'),editor);
+  assert.equal(editor.value,'Правка без сохранения');
+  assert.deepEqual([editor.selectionStart,editor.selectionEnd],[2,6]);
+  const second=setup({}, {[key]:window.localStorage.getItem(key)});
+  try{assert.equal(second.doc.documentElement.dataset.uiFont,'system');}finally{second.dom.window.close();}
+  await window.nativeCommand('uiFont:openmono');await tick();
+  assert.deepEqual(selected(),['OpenMono Regular']);
+  assert.deepEqual(updates.at(-1),['uiFont:openmono']);
+  assert.equal(window.localStorage.getItem(key),'openmono');
+  for(const name of ['system',null,'system','unknown']){
+   if(name===null)window.localStorage.removeItem(key);
+   else window.localStorage.setItem(key,name);
+   window.dispatchEvent(new window.StorageEvent('storage',{key}));
+   await tick();
+   const expected=name==='system'?'system':'openmono';
+   assert.equal(doc.documentElement.dataset.uiFont,expected);
+   assert.deepEqual(updates.at(-1),['uiFont:'+expected]);
+  }
+  assert.equal(editor.value,'Правка без сохранения');
+ }finally{dom.window.close();}
+});
+
 test('Масштаб IDE общий для пространств, сохраняется отдельно от вкладок и отмечен в обоих меню',async()=>{
  const updates=[];
  const commands={
@@ -4619,6 +4664,49 @@ test('Петя — перезапуск со свёрнутой панелью, 
  }finally{dom.window.close();}
 });
 
+test('Петя — сокращённая история Codex открывается и продолжается в том же чате',async()=>{
+ const sends=[],note='Показана последняя часть чата. Полная история осталась в Codex.';
+ let readOnly=false;
+ const {dom,doc}=setup({
+  ...agentWorkspaces(),
+  AgentChats:async()=>({chats:[{id:'full',title:'Другой чат'},{id:'large',title:'Длинный чат'}]}),
+  AgentLoad:async(id,agent,root,chat)=>chat==='large'?[
+   {kind:'question',text:'Последний запрос',historyTruncated:true,readOnly},
+   {kind:'answer',text:'Продолжить?\n\n- Да\n- Нет'},
+  ]:[{kind:'answer',text:'Вся история'}],
+  AgentSettings:async()=>({controls:[]}),
+  AgentSend:async(id,agent,root,text,chat)=>{sends.push([agent,root,text,chat]);return {chat,text:'Готово'};},
+ },{'stroka.agent-visible:/one':'true','stroka.agent-chat:codex:/one':'large'});
+ const q=selector=>doc.querySelector(selector);
+ const open=async title=>{
+  q('.agent-chats').click();await tick();
+  [...doc.querySelectorAll('.agent-list button')].find(button=>button.firstElementChild.textContent===title).click();
+  await tick();
+ };
+ try{
+  await tick();await tick();
+  assert.equal(q('.agent-chats b').textContent,'Длинный чат');
+  assert.equal(q('.agent-history-note').textContent,note);
+  assert.equal(q('.agent-question').textContent,'Последний запрос');
+  assert.deepEqual(sends,[]);
+  q('.agent-reply').click();await tick();
+  assert.deepEqual(sends,[['codex','/one','Да','large']]);
+  assert.match(q('.agent-log').textContent,/Готово/);
+  assert.equal(q('.agent-history-note').textContent,note);
+  await open('Другой чат');
+  assert.equal(q('.agent-history-note').textContent,'');
+  assert.match(q('.agent-log').textContent,/Вся история/);
+  readOnly=true;
+  await open('Длинный чат');
+  assert.equal(q('.agent-history-note').textContent,note);
+  assert.match(q('.agent-status').textContent,/Доступен просмотр истории/);
+  assert.ok(q('#agents textarea').disabled);
+  q('.agent-new').click();await tick();
+  assert.equal(q('.agent-history-note').textContent,'');
+  assert.equal(sends.length,1);
+ }finally{dom.window.close();}
+});
+
 test('Петя — перезапуск не смешивает пространства при позднем ответе и не готовит новый сеанс для просмотра',async()=>{
  const calls=[];
  let complete;
@@ -6267,9 +6355,17 @@ test('Петя — смена параметров на ходу предшес�
    input.value=text;input.oninput();
    input.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true}));
   }
-  for(const i of [2,3]){
+  const mark=()=>q('.agent-settings-mark');
+  assert.equal(mark(),null);
+  for(const i of [2,1,2,3]){
    q('[data-option=model]').click();
+   const before=mark();
    q('.agent-choice:nth-child('+i+')').click();
+   if(i===1){assert.equal(mark(),null);continue;}
+   assert.equal(q('.agent-status').textContent,'Новые параметры агента вступят в силу со следующего запроса');
+   assert.equal(mark().getAttribute('aria-hidden'),'true');
+   assert.ok(mark().querySelector('circle'));
+   if(before)assert.equal(mark(),before);
   }
   assert.equal(q('[data-option=model]').value,'c');
   assert.deepEqual(calls,[['','один']]);
@@ -6278,6 +6374,8 @@ test('Петя — смена параметров на ходу предшес�
   assert.deepEqual(calls,[['','один'],['s','model','c']]);
   apply();await tick();
   assert.deepEqual(calls[2],['s','два']);
+  q('#agents-toggle').click();await tick();
+  assert.equal(mark(),null);
   finish({chat:'s',text:'2'});await tick();
  }finally{dom.window.close();}
 });
@@ -6323,6 +6421,7 @@ test('Петя — после смены модели очередь учиты�
   finish({chat:'s',text:'2'});await tick();
   assert.deepEqual(calls.slice(5),[['model','c']]);
   assert.match(q('.agent-status').textContent,/effort недоступен/);
+  assert.equal(q('.agent-settings-mark'),null);
   assert.match(q('.agent-queue').textContent,/Отложено · три/);
  }finally{dom.window.close();}
 });
@@ -7631,4 +7730,242 @@ test('Диктовка Пети — опоздавшее вложение тре
  mic.click();await tick();
  window.dispatchEvent(new window.Event('beforeunload'));
  assert.deepEqual(cancels,[starts.at(-1)]);
+});
+
+const trustChoices=[
+ {value:'always',name:'Всегда'},{value:'deny',name:'Отказать'},
+ {value:'once',name:'Один раз',autoApprove:true},{value:'session',name:'На сеанс'},
+];
+
+async function trustPanel(agent,commands={},preferences={}){
+ const sends=[],answers=[],bells=[];
+ let emit,finish;
+ const app=setup({
+  RestoreSession:async()=>({documents:[{path:'/ws/file.md',text:''}]}),
+  AgentSettings:async()=>({controls:[]}),
+  AgentSend:(...args)=>{sends.push(args);return new Promise(done=>{finish=done;});},
+  AgentAnswer:async(...args)=>{answers.push(args);return true;},
+  AgentBell:async()=>{bells.push(true);return true;},
+  ...commands,
+ },{'stroka.agent':agent,...preferences},w=>{
+  const on=w.runtime.EventsOn;
+  w.runtime.EventsOn=(name,cb)=>name==='agent-update'?emit=cb:on(name,cb);
+ });
+ const q=selector=>app.doc.querySelector(selector);
+ await tick();await tick();q('#agents-toggle').click();await tick();
+ const shield=q('.agent-trust'),input=q('#agents textarea');
+ function send(){
+  input.value='Проверь';input.oninput();q('.agent-send').click();
+  return sends.at(-1)[0];
+ }
+ const event=(n,changes={})=>({kind:'permission',id:'permission-'+n,ticket:1,agent,root:'/ws',chat:'chat',
+  text:'go test ./...',choices:trustChoices,...changes});
+ return {...app,q,input,shield,send,sends,answers,bells,emit,event,finish:(text='Готово')=>finish({chat:'chat',text})};
+}
+
+for(const agent of ['codex','qwen','opencode','deepseek']){
+ test('Доверие Пети — разовое разрешение и ручной выбор в '+agent,async()=>{
+  const {dom,doc,q,shield,input,editor,send,sends,answers,bells,emit,event,finish}=await trustPanel(agent);
+  try{
+   assert.equal(shield.getAttribute('aria-label'),'Доверять агенту');
+   assert.equal(shield.getAttribute('aria-pressed'),'false');
+   assert.match(shield.dataset.hint,/Не доверять/);
+   const id=send();
+   emit({id,kind:'session',text:'chat'});
+   editor.focus();
+   emit(event(1));
+   assert.ok(!q('.agent-permission').hidden&&!q('.agent-notice').hidden);
+   assert.equal(bells.length,1);
+   shield.click();
+   assert.equal(shield.getAttribute('aria-pressed'),'true');
+   assert.match(shield.dataset.hint,/снова спрашивать/);
+   emit(event(1));
+   assert.deepEqual(answers,[]);
+   q('.agent-deny').click();await tick();
+   emit(event(1,{kind:'permissionClosed'}));
+   input.value='Черновик';input.oninput();
+   q('.agent-add').click();q('.agent-current-file').click();
+   editor.focus();
+   emit(event(2));emit(event(2));await tick();
+   emit(event(2,{kind:'permissionClosed'}));emit(event(2));
+   assert.deepEqual(answers,[['permission-1',1,'deny'],['permission-2',1,'once']]);
+   assert.equal(doc.activeElement,editor);
+   assert.ok(q('.agent-permission').hidden&&q('.agent-notice').hidden);
+   assert.equal(bells.length,1);
+   finish('Продолжить?\n\n- Да\n- Нет');await tick();
+   assert.equal(doc.querySelectorAll('.agent-reply').length,2);
+   assert.equal(sends.length,1);
+   q('.agent-reply').click();
+   assert.equal(sends[1][3],'Да');
+   assert.equal(input.value,'Черновик');
+   assert.ok(q('.agent-attachments button'));
+   finish();await tick();
+   shield.click();emit(event(3));
+   assert.ok(!q('.agent-permission').hidden);
+   assert.equal(answers.length,2);
+  }finally{dom.window.close();}
+ });
+}
+
+test('Доверие Пети — коды, область, повторы, отмена и ошибки передачи решения',async()=>{
+ const calls=[];
+ let complete;
+ const {dom,q,input,shield,send,emit,finish,bells}=await trustPanel('codex',{
+  AgentAnswer:async(...args)=>{
+   calls.push(args);
+   if(args[1]===7)return false;
+   if(args[1]===8&&args[2]==='once')throw Error('Сбой');
+   if(args[1]===9)return new Promise(done=>{complete=done;});
+   return true;
+  },
+  AgentStop:async()=>{},
+ });
+ try{
+  shield.click();
+  const id=send();
+  const ask=(ticket,choices=trustChoices)=>emit({id,kind:'permission',text:'Разрешить один раз',ticket,choices});
+  const once=trustChoices[2];
+  const manual=[
+   [{value:'once',name:'Разрешить один раз'}],
+   [once,{value:'once-1'}],
+   [{value:'turn'},{value:'session'},{value:'always'}],
+   [{value:'session',autoApprove:true}],
+   [once,null],
+  ];
+  for(const [index,choices] of manual.entries()){
+   input.focus();
+   ask(index+1,choices);
+   assert.ok(!q('.agent-permission').hidden);
+   emit({id,kind:'permissionClosed'});
+  }
+  assert.deepEqual(calls,[]);
+  input.focus();
+  ask(6);ask(6);await tick();ask(6);ask(1);
+  assert.deepEqual(calls,[[id,6,'once']]);
+  assert.ok(q('.agent-permission').hidden);
+  assert.equal(dom.window.document.activeElement,input);
+  q('.agent-hide').click();ask(7);await tick();
+  assert.ok(!q('.agent-notice').hidden);
+  assert.equal(bells.length,1);
+  q('#agents-toggle').click();await tick();
+  assert.equal(shield.getAttribute('aria-pressed'),'true');
+  assert.match(q('.agent-status').textContent,/Повторите выбор/);
+  emit({id,kind:'permissionClosed'});
+  ask(8);await tick();ask(8);
+  assert.ok(!q('.agent-permission').hidden);
+  q('.agent-skip').click();await tick();
+  ask(9);emit({id,kind:'permissionClosed'});complete(false);await tick();
+  assert.ok(q('.agent-permission').hidden);
+  assert.deepEqual(calls.map(c=>c.slice(1)),[[6,'once'],[7,'once'],[8,'once'],[8,'skip'],[9,'once']]);
+  q('.agent-send').click();ask(10);
+  assert.equal(shield.getAttribute('aria-pressed'),'false');
+  finish();await tick();
+  shield.click();ask(11);
+  assert.equal(calls.length,5);
+ }finally{dom.window.close();}
+});
+
+test('Доверие Пети — фоновые события строго своего чата, сброс при смене чата, агента и пространства',async()=>{
+ const {dom,doc,q,shield,send,answers,emit,event,finish}=await trustPanel('opencode',agentWorkspaces(),{'stroka.active-panel':'space'});
+ const request=(n,fields)=>event(n,{root:'/one',...fields});
+ const off=()=>assert.equal(shield.getAttribute('aria-pressed'),'false');
+ try{
+  shield.click();send();finish();await tick();
+  q('.agent-hide').click();
+  emit(request(1));await tick();
+  emit(request(1,{kind:'permissionClosed'}));emit(request(1));
+  assert.deepEqual(answers,[['permission-1',1,'once']]);
+  q('#agents-toggle').click();await tick();
+  for(const [n,fields] of [[2,{chat:'other'}],[3,{chat:''}],[4,{ticket:2}]]){
+   emit(request(n,fields));
+   assert.ok(!q('.agent-permission').hidden);
+   emit(request(n,{kind:'permissionClosed'}));
+  }
+  emit(request(5,{kind:'permissionClosed'}));emit(request(5));
+  assert.ok(q('.agent-permission').hidden);
+  q('.agent-new').click();await tick();off();
+  shield.click();emit(request(6));
+  assert.ok(!q('.agent-permission').hidden);
+  emit(request(6,{kind:'permissionClosed'}));
+  for(const name of ['qwen','opencode']){
+   q('.agent-select').click();q('.agents-menu [data-agent='+name+']').click();await tick();off();
+  }
+  shield.click();send();finish();await tick();
+  q('.agent-hide').click();pickWorkspace(doc,'/two');await tick();
+  emit(request(7));await tick();
+  assert.equal(answers.length,1);
+  pickWorkspace(doc,'/one');await tick();
+  if(q('#agents').hidden)q('#agents-toggle').click();
+  await tick();off();
+  assert.ok(!q('.agent-permission').hidden);
+ }finally{dom.window.close();}
+});
+
+test('Доверие Пети — сбой первого хода и открытие пространства из каталога файла',async()=>{
+ const {dom,doc,q,click,shield,emit}=await trustPanel('qwen',{
+  ...agentWorkspaces(''),Open:async()=>({path:'/one/note.md',text:''}),
+  AgentSend:async id=>{
+   emit({id,kind:'session',text:'failed-chat'});
+   throw Error('Связь прервана');
+  },
+ },{'stroka.active-panel':'space'});
+ try{
+  click('open');await tick();
+  assert.equal(q('.agent-project').dataset.hint,'/one');
+  shield.click();
+  assert.equal(shield.getAttribute('aria-pressed'),'true');
+  pickWorkspace(doc,'/one');await tick();
+  assert.equal(q('.agent-project').dataset.hint,'/one');
+  assert.equal(shield.getAttribute('aria-pressed'),'false');
+  shield.click();
+  assert.equal(shield.getAttribute('aria-pressed'),'true');
+  const input=q('#agents textarea');
+  input.value='Запуск';input.oninput();q('.agent-send').click();await tick();
+  assert.match(q('.agent-status').textContent,/Связь прервана/);
+  assert.equal(shield.getAttribute('aria-pressed'),'false');
+ }finally{dom.window.close();}
+});
+
+test('Доверие Пети — очередь нового чата ждёт закрытия формы OpenCode',async()=>{
+ const {dom,window,input,shield,send,sends,emit,event,finish}=await trustPanel('opencode');
+ try{
+  shield.click();
+  const id=send();
+  emit({id,kind:'session',text:'chat'});
+  input.value='Уточнение';input.oninput();
+  input.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true}));
+  emit(event(1));await tick();
+  finish();await tick();
+  assert.equal(sends.length,1);
+  emit(event(1,{kind:'permissionClosed'}));await tick();
+  assert.equal(sends.length,2);
+  assert.equal(sends[1][3],'Уточнение');
+  finish();await tick();
+ }finally{dom.window.close();}
+});
+
+test('Доверие Пети — остановка загрузки истории и отключение клиента',async()=>{
+ let cancel,reset;
+ const {dom,q,shield}=await trustPanel('codex',{
+  AgentChats:async()=>({chats:[{id:'other',title:'Другой чат'}]}),
+  AgentLoad:()=>new Promise((resolve,reject)=>{cancel=()=>reject(Error('Отменено'));}),
+  AgentStop:async()=>cancel(),
+  AgentReset:()=>new Promise(done=>{reset=done;}),
+ });
+ try{
+  shield.click();
+  q('.agent-chats').click();await tick();
+  q('.agent-list button').click();
+  assert.ok(shield.disabled);
+  q('.agent-send').click();await tick();
+  assert.equal(shield.getAttribute('aria-pressed'),'false');
+  assert.ok(!shield.disabled);
+  shield.click();
+  q('.agent-chats').click();await tick();
+  q('.agent-disconnect').click();
+  assert.ok(shield.disabled);
+  reset();await tick();
+  assert.ok(!shield.disabled);
+  assert.equal(shield.getAttribute('aria-pressed'),'false');
+ }finally{dom.window.close();}
 });

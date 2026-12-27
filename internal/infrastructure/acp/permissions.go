@@ -40,6 +40,7 @@ type approvals struct {
 	language string
 	choices  []agents.Choice
 	answers  map[string]any
+	autoOnce bool
 }
 
 func (a *approvals) add(key, name, description string, answer any) {
@@ -47,6 +48,9 @@ func (a *approvals) add(key, name, description string, answer any) {
 		a.answers = make(map[string]any)
 	}
 	if _, ok := a.answers[key]; ok {
+		if key == "once" {
+			a.autoOnce = false
+		}
 		key += "-" + strconv.Itoa(len(a.choices))
 	}
 	a.choices = append(a.choices, agents.Choice{Value: key, Name: i18n.T(a.language, name), Description: description})
@@ -55,6 +59,13 @@ func (a *approvals) add(key, name, description string, answer any) {
 
 func (a *approvals) choose(ask agents.Ask, title string, skip any) any {
 	if len(a.choices) > 0 && strings.TrimSpace(title) != "" {
+		// Разрешение отмечаем только после разбора всего списка. В конце
+		// мог оказаться ещё один разовый вариант или неизвестное решение.
+		if a.autoOnce {
+			for i := range a.choices {
+				a.choices[i].AutoApprove = a.choices[i].Value == "once"
+			}
+		}
 		if answer, ok := a.answers[ask(title, a.choices)]; ok {
 			return answer
 		}
@@ -62,8 +73,14 @@ func (a *approvals) choose(ask agents.Ask, title string, skip any) any {
 	return skip
 }
 
+func (p approval) hasExtraRights() bool {
+	return len(p.AdditionalPermissions) > 0 && string(p.AdditionalPermissions) != "null" ||
+		len(p.Permissions) > 0 && string(p.Permissions) != "null"
+}
+
 func (p approval) acpPermission(ask agents.Ask) any {
-	a := approvals{language: p.language}
+	a := approvals{language: p.language, autoOnce: !p.hasExtraRights()}
+	ids := make(map[string]bool, len(p.Options))
 	for _, kind := range []struct{ wire, key, name string }{
 		{"allow_once", "once", "Разрешить один раз"},
 		{"allow_always", "always", "Разрешить всегда"},
@@ -72,9 +89,16 @@ func (p approval) acpPermission(ask agents.Ask) any {
 	} {
 		for _, o := range p.Options {
 			if o.Kind == kind.wire && o.OptionID != "" {
+				if strings.TrimSpace(o.OptionID) != "" {
+					ids[o.OptionID] = true
+				}
 				a.add(kind.key, kind.name, o.Name, object{"outcome": "selected", "optionId": o.OptionID})
 			}
 		}
+	}
+	// Все варианты должны быть известны и иметь разные непустые optionId.
+	if len(ids) != len(p.Options) {
+		a.autoOnce = false
 	}
 	title := strings.TrimSpace(p.ToolCall.Title)
 	if title != "" {
@@ -129,7 +153,7 @@ func (p approval) codexPermission(ask agents.Ask, file bool) any {
 	if len(p.AdditionalPermissions) > 0 && string(p.AdditionalPermissions) != "null" {
 		title += "\n" + p.t("Дополнительные права") + " · " + string(p.AdditionalPermissions)
 	}
-	a := approvals{language: p.language}
+	a := approvals{language: p.language, autoOnce: !p.hasExtraRights()}
 	skip := "decline"
 	if p.AvailableDecisions == nil {
 		a.add("once", "Разрешить один раз", "", "accept")
@@ -173,6 +197,9 @@ func (p approval) codexPermission(ask agents.Ask, file bool) any {
 		if a.answers["deny"] == nil && a.answers["cancel"] != nil {
 			skip = "cancel"
 		}
+		if len(a.choices) != len(p.AvailableDecisions) {
+			a.autoOnce = false
+		}
 	}
 	return a.choose(ask, title, skip)
 }
@@ -214,7 +241,7 @@ func (x *exchange) reply(msg message) error {
 	if x.ask != nil && x.session != "" && json.Unmarshal(msg.Params, &p) == nil {
 		if x.agent == "codex" && x.stream == nil && p.ThreadID == x.session && (x.active == nil || p.TurnID == "" || p.TurnID == x.active.id) {
 			result = p.codexDecision(msg.Method, x.ask)
-		} else if x.agent != "codex" && p.SessionID == x.session && msg.Method == "session/request_permission" {
+		} else if (x.agent == "qwen" || x.openCode()) && p.SessionID == x.session && msg.Method == "session/request_permission" {
 			result = object{"outcome": p.acpPermission(x.ask)}
 		}
 	}

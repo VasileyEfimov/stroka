@@ -1,0 +1,20 @@
+.agent-aside,.agent-status{display:flex;align-items:flex-start;gap:5px;font-size:12px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.agent-indicator,.agent-settings-mark{flex:none;width:1.5em;height:1.5em}
+.agent-status{max-height:5em;overflow:auto;user-select:text}
+.agent-status>span{min-width:0}
+.agent-settings-mark{color:#ff585d}
+.agent-settings-mark circle{opacity:0}
+@media(prefers-reduced-motion:no-preference){
+ .agent-settings-mark path{animation:settings-mark 4.8s linear infinite}
+ .agent-settings-mark circle{animation:settings-sand 4.8s ease-in-out var(--lag) infinite}
+}
+@keyframes settings-mark{
+ 0%,48%,94%,100%{opacity:1}
+ 51%,90%{opacity:0}
+}
+@keyframes settings-sand{
+ 0%,44%,93%,100%{opacity:0;transform:translate(0,0)}
+ 48%,87%{opacity:1;transform:translate(0,0)}
+ 55%{opacity:1;transform:translate(calc(var(--dx) * .68),calc(var(--dy) * .15))}
+ 68%,73%{opacity:1;transform:translate(var(--dx),var(--dy))}
+}

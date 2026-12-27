@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"stroka/internal/usecase/agents"
@@ -114,7 +115,8 @@ type client struct {
 	seq                  int
 	cmd                  *exec.Cmd
 	input                *json.Encoder
-	scan                 *bufio.Scanner
+	output               *bufio.Reader
+	historyRequest       atomic.Int64
 	closeOnce            sync.Once
 	stdin, stdout        *os.File
 	done                 chan struct{}
@@ -140,8 +142,7 @@ func start(cmd *exec.Cmd, agent, root string) (*client, error) {
 		return nil, errors.New("Не удалось запустить клиент. Проверьте каталог проекта и установку CLI")
 	}
 	cmd.Env = nil
-	c := &client{cmd: cmd, agent: agent, root: root, done: make(chan struct{}), stdin: in, stdout: out, input: json.NewEncoder(in), scan: bufio.NewScanner(out)}
-	c.scan.Buffer(make([]byte, 64<<10), 8<<20)
+	c := &client{cmd: cmd, agent: agent, root: root, done: make(chan struct{}), stdin: in, stdout: out, input: json.NewEncoder(in), output: bufio.NewReaderSize(out, 64<<10)}
 	go func() { _ = cmd.Wait(); close(c.done); out.SetReadDeadline(time.Now().Add(time.Second)) }()
 	return c, nil
 }

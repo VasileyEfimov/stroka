@@ -1,6 +1,7 @@
 //go:build desktop && linux && cgo
 
 #include <gtk/gtk.h>
+#include <pango/pangofc-fontmap.h>
 #include <string.h>
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
@@ -106,6 +107,54 @@ void stroka_set_menu_checks(const char *labels) {
     // У потока GTK своя копия. Строка из Go живёт только до возврата.
     g_idle_add_full(G_PRIORITY_DEFAULT, update_menu_checks, g_strsplit(labels, "\n", -1),
                     (GDestroyNotify)g_strfreev);
+}
+
+// Вложенные меню GTK живут в отдельных окнах. Регистрируем общий стиль
+// только на подписях меню Wails, сохраняя оформление остальных виджетов.
+static void attach_menu_font(GtkWidget *parent, GtkCssProvider *style) {
+    GList *items = gtk_container_get_children(GTK_CONTAINER(parent));
+    for (GList *it = items; it; it = it->next) {
+        GtkWidget *item = it->data;
+        if (!GTK_IS_MENU_ITEM(item)) continue;
+        GtkWidget *label = gtk_bin_get_child(GTK_BIN(item));
+        if (GTK_IS_LABEL(label))
+            gtk_style_context_add_provider(gtk_widget_get_style_context(label),
+                GTK_STYLE_PROVIDER(style), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        GtkWidget *popup = gtk_menu_item_get_submenu(GTK_MENU_ITEM(item));
+        if (GTK_IS_MENU(popup)) attach_menu_font(popup, style);
+    }
+    g_list_free(items);
+}
+
+static gboolean update_menu_font(gpointer data) {
+    int fd = GPOINTER_TO_INT(data);
+    GList *windows = gtk_window_list_toplevels();
+    for (GList *it = windows; it; it = it->next) {
+        GtkWidget *bar = menu_bar(GTK_WINDOW(it->data));
+        if (!bar) continue;
+        GtkCssProvider *style = g_object_get_data(G_OBJECT(bar), "stroka-menu-font");
+        if (!style) {
+            if (fd < 0) continue;
+            char path[64];
+            g_snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
+            if (!FcConfigAppFontAddFile(FcConfigGetCurrent(), (const FcChar8 *)path)) continue;
+            PangoFontMap *map = pango_context_get_font_map(gtk_widget_get_pango_context(bar));
+            if (PANGO_IS_FC_FONT_MAP(map))
+                pango_fc_font_map_config_changed(PANGO_FC_FONT_MAP(map));
+            style = gtk_css_provider_new();
+            attach_menu_font(bar, style);
+            g_object_set_data_full(G_OBJECT(bar), "stroka-menu-font", style, g_object_unref);
+        }
+        // Пустой стиль возвращает текущее оформление темы, включая размер.
+        gtk_css_provider_load_from_data(style, fd < 0 ? "" :
+            "label { font-family: OpenMono; font-weight: normal; font-style: normal; }", -1, NULL);
+    }
+    g_list_free(windows);
+    return G_SOURCE_REMOVE;
+}
+
+void stroka_set_menu_font(int fd) {
+    g_idle_add_full(G_PRIORITY_DEFAULT, update_menu_font, GINT_TO_POINTER(fd), NULL);
 }
 
 #ifdef GDK_WINDOWING_X11

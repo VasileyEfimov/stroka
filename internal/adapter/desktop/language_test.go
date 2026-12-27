@@ -51,7 +51,7 @@ func TestLanguagePreference(t *testing.T) {
 	if c.Language() != "ru" || c.LanguagePreference() != "ja" || open().Commands().Language() != "ja" {
 		t.Fatal("настройка должна действовать только при следующем запуске")
 	}
-	if !slices.Equal(checked, []string{"Океан", "日本語", "Автосохранение каждую минуту"}) {
+	if !slices.Equal(checked, []string{"Океан", "日本語", "OpenMono Regular", "Автосохранение каждую минуту"}) {
 		t.Fatal(checked)
 	}
 	for _, invalid := range []string{"", "EN", "en-US", "ru\nfr", "../auto"} {

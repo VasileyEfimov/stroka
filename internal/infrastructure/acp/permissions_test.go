@@ -231,3 +231,114 @@ func TestRuleRemainsWithCodex(t *testing.T) {
 		t.Fatal(prompts, sent.String())
 	}
 }
+
+// Решение тестового интерфейса опирается только на признак из события.
+// Поле встречается один раз у допустимого ответа и отсутствует у остальных.
+func trustedPermission(t *testing.T, choices []agents.Choice) string {
+	t.Helper()
+	answer := agents.Skip
+	for _, c := range choices {
+		wire, err := json.Marshal(c)
+		if err != nil || strings.Contains(string(wire), `"autoApprove"`) != c.AutoApprove {
+			t.Fatal(string(wire), err)
+		}
+		if c.AutoApprove {
+			if answer != agents.Skip || c.Value != "once" {
+				t.Fatal("неоднозначное или расширенное разрешение", choices)
+			}
+			answer = c.Value
+		}
+	}
+	return answer
+}
+
+func TestTrustedACPPermission(t *testing.T) {
+	const once = `{"kind":"allow_once","optionId":"correct","name":"Отклонить"}`
+	const always = `{"kind":"allow_always","optionId":"always","name":"Разрешить один раз"}`
+	for _, tc := range []struct {
+		name, options string
+		auto          bool
+	}{
+		{"разовое среди обычных", always + `,{"kind":"reject_once","optionId":"no"},` + once, true},
+		{"только разовое", once, true},
+		{"постоянное", always, false},
+		{"повтор варианта", once + `,{"kind":"allow_once","optionId":"other"}`, false},
+		{"повтор ID", once + `,{"kind":"allow_always","optionId":"correct"}`, false},
+		{"пустой ID", once + `,{"kind":"allow_once","optionId":""}`, false},
+		{"пробелы в ID", `{"kind":"allow_once","optionId":"  "}`, false},
+		{"неизвестный вариант", once + `,{"kind":"custom","optionId":"x"}`, false},
+		{"неизвестное поле", `{"kind":"reject_once","optionId":"once","autoApprove":true}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, agent := range []string{"qwen", "opencode", "deepseek"} {
+				c, _ := fixture(agent, "")
+				s := &clientStream{roots: map[string]string{"chat": "chat"}}
+				ask := func(_ <-chan struct{}, chat, title string, choices []agents.Choice) string {
+					if chat != "chat" || title != "pwd" {
+						t.Fatal(chat, title)
+					}
+					return trustedPermission(t, choices)
+				}
+				params := `{"sessionId":"chat","toolCall":{"title":"pwd"},"options":[` + tc.options + `]}`
+				msg := message{Method: "session/request_permission", Params: json.RawMessage(params)}
+				result := c.permissionOutcome(s, msg, ask, nil).(object)
+				if tc.auto {
+					if result["outcome"] != "selected" || result["optionId"] != "correct" {
+						t.Error(agent, result)
+					}
+				} else if result["outcome"] != "cancelled" {
+					t.Error(agent, result)
+				}
+			}
+		})
+	}
+}
+
+func TestTrustedCodexPermission(t *testing.T) {
+	const command = "item/commandExecution/requestApproval"
+	const file = "item/fileChange/requestApproval"
+	const prefix = `{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["go","test"]}}`
+	for _, tc := range []struct {
+		name, method, params string
+		auto                 bool
+	}{
+		{"команда", command, `"availableDecisions":["acceptForSession",` + prefix + `,"decline","accept"]`, true},
+		{"правка", file, `"availableDecisions":["decline","accept"]`, true},
+		{"команда без списка", command, `"proposedExecpolicyAmendment":["go"]`, true},
+		{"правка без списка", file, `"grantRoot":"/project"`, true},
+		{"сеанс", command, `"availableDecisions":["acceptForSession","decline"]`, false},
+		{"повтор", command, `"availableDecisions":["accept","decline","accept"]`, false},
+		{"неизвестное решение", command, `"availableDecisions":["accept","other"]`, false},
+		{"неверное правило", command, `"availableDecisions":["accept",{"acceptWithExecpolicyAmendment":{}}]`, false},
+		{"недопустимое правило для файла", file, `"availableDecisions":["accept",` + prefix + `]`, false},
+		{"дополнительные права", command, `"additionalPermissions":{"network":{"enabled":true}}`, false},
+		{"права в запросе файла", file, `"permissions":{"network":{"enabled":true}}`, false},
+		{"профиль", "item/permissions/requestApproval", `"permissions":{"network":{"enabled":true}}`, false},
+		{"неизвестный метод", "item/other/requestApproval", `"availableDecisions":["accept"]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var p approval
+			if err := json.Unmarshal([]byte(`{"command":"go test",`+tc.params+`}`), &p); err != nil {
+				t.Fatal(err)
+			}
+			asked := false
+			decision := p.codexDecision(tc.method, func(_ string, choices []agents.Choice) string {
+				asked = true
+				answer := trustedPermission(t, choices)
+				if (answer == "once") != tc.auto {
+					t.Fatal(choices)
+				}
+				return answer
+			})
+			if decision == nil {
+				if asked || tc.method != "item/other/requestApproval" {
+					t.Fatal(tc.method)
+				}
+				return
+			}
+			if !asked || (decision.(object)["decision"] == "accept") != tc.auto {
+				t.Fatal(decision)
+			}
+		})
+	}
+}
