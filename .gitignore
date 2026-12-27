@@ -1,0 +1,17 @@
+.idea/
+frontend/node_modules/
+frontend/dist/
+frontend/wailsjs/
+build/bin/
+frontend/package.json.md5
+
+# Изолированный прототип редактора.
+editor/node_modules/
+editor/dist/
+
+# Временные файлы Wails при сборке Windows.
+build/windows/icon.ico
+build/windows/wails.exe.manifest
+build/windows/installer/wails_tools.nsh
+build/windows/installer/tmp/
+Stroka-res.syso

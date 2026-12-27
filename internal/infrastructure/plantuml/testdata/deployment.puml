@@ -1,0 +1,29 @@
+@startuml
+node "Web Server Cluster" {
+  container "API Gateway (Nginx + App)" as GW
+}
+
+node "Application Servers" {
+  container "Validator Service (JVM)" as VS
+  container "Async Worker (Celery)" as AW
+}
+
+node "Database Server" {
+  database "PostgreSQL (Validation DB)" as DB
+}
+
+node "Message Broker" {
+  queue "RabbitMQ" as Q
+}
+
+node "External Services" {
+  service "KYC Provider" as KYC
+}
+
+GW --> VS : HTTP запросы
+VS --> Q : публикует задачи
+AW --> Q : потребляет задачи
+AW --> KYC : вызовы API
+AW --> DB : запись результатов
+VS --> DB : чтение правил и запись статусов
+@enduml

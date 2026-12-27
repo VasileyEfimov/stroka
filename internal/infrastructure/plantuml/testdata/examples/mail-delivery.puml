@@ -1,0 +1,21 @@
+@startuml
+entity Лендинг as landing #green
+entity "λ send-mail-api" as API #Gold
+entity "Очередь" as Q #brown
+entity "mail-consumer" as W
+participant "Адресат" as R #Orange
+participant "Журнал" as L #LightYellow
+
+autonumber 1.1
+landing -> API: Отправка запроса
+API -> Q: Часть письма 1
+Q -> W: Часть письма 2
+W -> R: Часть письма 3
+R -> L: Часть письма 4
+L -> API: Часть письма 5
+API -> Q: Часть письма 6
+Q -> W: Часть письма 7
+W -> R: Часть письма 8
+W -> W: Обработка
+W -> R: Отправка письма
+@enduml

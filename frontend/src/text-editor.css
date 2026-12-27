@@ -1,0 +1,19 @@
+/* Единая поверхность для кода. Размер и палитра берутся из темы Stroka. */
+.editor-pane:not(.text-active) > .text-editor,
+.editor-pane.text-active > :not(.text-editor),
+#minimap.has-text-map { display:none }
+.editor-pane.text-active > .text-editor {
+ position:absolute;inset:0;color-scheme:inherit;
+ --se-bg:var(--editor);--se-fg:var(--text);--se-muted:var(--muted);
+}
+.text-editor .se-document {
+ font-family:ui-monospace,"DejaVu Sans Mono",monospace;
+ font-size:var(--editor-font-size,13.5px);caret-color:var(--text);
+}
+.text-editor .se-document ::selection{background:#89b4fa66}
+.text-editor .se-map{width:var(--minimap-width);background:var(--preview);border-left:1px solid var(--border)}
+.text-editor .se-map[hidden]{display:none}
+.text-editor .se-map span{box-shadow:inset 2px 0 var(--accent)}
+.text-editor .se-viewport{scrollbar-color:var(--muted) transparent}
+.text-editor .se-row mark{background:#ffcf48;color:#251a00;font:inherit;border-radius:2px;box-shadow:0 0 0 1px #e78c11}
+.text-editor .se-map:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}

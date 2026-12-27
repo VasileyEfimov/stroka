@@ -1,0 +1,556 @@
+/* Все поверхности и состояния используют общую палитру выбранной схемы. */
+:root,[data-theme=ocean]{--text:#dde8f5;--muted:#a2b6ce;--editor:#172334;--preview:#142030;--toolbar:#21334b;--surface:#1c2b40;--border:#354c68;--hover:#2c4260;--active:#354f78;--accent:#89b4fa;--code:#101a29}
+[data-theme=graphite]{--text:#dfe1e5;--muted:#a8adbd;--editor:#2b2d30;--preview:#25272a;--toolbar:#34363a;--surface:#303237;--border:#4b4e56;--hover:#41444c;--active:#355880;--accent:#88b4f7;--code:#202124}
+[data-theme=amethyst]{--text:#eee3fa;--muted:#baaaca;--editor:#261d35;--preview:#21192e;--toolbar:#392b4d;--surface:#30243f;--border:#514263;--hover:#493658;--active:#604778;--accent:#c8a2f5;--code:#1b1426}
+[data-theme=indigo]{--text:#e3e5ff;--muted:#aaaed2;--editor:#1e2139;--preview:#191c32;--toolbar:#2d3151;--surface:#262a45;--border:#444969;--hover:#393f60;--active:#4b5180;--accent:#aba8ff;--code:#14172a}
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text);background:var(--editor);color-scheme:dark}*{box-sizing:border-box}html,body,#app{height:100%}body{margin:0}#app{display:flex;flex-direction:column}button{font:inherit;color:inherit;cursor:pointer}header{height:36.75px;flex-shrink:0;background:var(--toolbar);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 10px}nav{display:flex;gap:2px}details{position:relative}summary{cursor:pointer;list-style:none;padding:5px 10px;font-size:14px;border-radius:4px}summary::-webkit-details-marker{display:none}summary:hover,details[open] summary{background:var(--hover)}.menu{position:absolute;top:30px;left:0;z-index:10;padding:5px;min-width:265px}.menu button{display:flex;justify-content:space-between;width:100%;border:0;background:none;padding:8px 10px;text-align:left;border-radius:3px;font-size:13px}.menu button:hover{background:var(--hover)}kbd{font:11px system-ui;color:var(--muted);margin-left:25px}.modes{display:flex;gap:3px}.modes button{display:grid;place-items:center;background:transparent;border:1px solid transparent;border-radius:4px;width:25.5px;height:24.75px;color:var(--text)}.modes button:hover{background:var(--hover)}.modes button[aria-pressed=true]{background:var(--active);border-color:var(--accent)}.modes svg{width:18px;height:18px}main{flex:1;min-height:0;display:flex}.editor-pane,#preview{height:100%;min-width:0}.editor-pane{width:calc(var(--editor-width,50%) - 3.5px);flex-shrink:0}#preview{flex:1}textarea{display:block;width:100%;height:100%;resize:none;border:0;outline:0;background:var(--editor);color:var(--text);padding:26px;font:var(--editor-font-size,13.5px)/1.8 ui-monospace,"DejaVu Sans Mono",monospace;tab-size:4}#preview{overflow:auto;padding:22px 36px;background:var(--preview);line-height:1.75;overflow-wrap:anywhere}#preview h1{font-size:29px;line-height:1.3;border-bottom:1px solid var(--border);padding-bottom:15px}#preview h2{font-size:22px}#preview h1:first-child{margin-top:0}#preview pre{background:var(--code);padding:18px;border-radius:5px;overflow:auto}#preview code{font-family:ui-monospace,monospace;font-size:13px}#preview :not(pre)>code{background:var(--hover);padding:2px 5px;border-radius:3px}#preview blockquote{margin-left:0;padding-left:18px;border-left:3px solid var(--accent);color:var(--muted)}#preview a{color:var(--accent)}main[data-mode=edit] #preview,main[data-mode=preview] .editor-pane{display:none}main[data-mode=edit] .editor-pane,main[data-mode=preview] #preview{width:100%}footer{display:flex;justify-content:space-between;gap:15px;font-size:11px;color:var(--muted);padding:7px 14px;border-top:1px solid var(--border);background:var(--surface)}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+nav[hidden]{display:none}
+nav .menu :is([data-command=toggleWorkspaceMinimap],[data-command=terminalReader]){white-space:nowrap}
+
+/* Статус вне области прокрутки всегда сохраняет собственное место. */
+.tabs-bar{display:flex;align-items:center;min-width:0;flex-shrink:0;background:var(--preview);border-bottom:1px solid var(--border);padding-top:4px}
+#tabs{display:flex;gap:4px;flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;padding:0 5px;scrollbar-width:none}
+#tabs::-webkit-scrollbar{display:none}
+.tab-scroll{flex:0 0 26px;height:28px;min-width:0;padding:0;border:0;border-radius:4px;background:transparent;color:var(--text)}
+.tab-scroll:not([hidden]){display:grid;place-items:center}
+.tab-scroll:not(:disabled):hover{background:var(--hover)}
+.tab-scroll:disabled{opacity:.32;cursor:default}
+.tab-scroll::before{content:"";width:7px;height:7px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg)}
+#tabs-left::before{transform:rotate(-135deg)}
+#state{flex-shrink:0;white-space:nowrap;padding:0 14px;font-size:12px;color:var(--muted)}
+.tab{display:flex;height:28px;flex-shrink:0;max-width:240px;border:1px solid var(--border);border-bottom:0;border-radius:3px 3px 0 0;background:var(--surface)}
+.tab.with-path{max-width:clamp(240px,60vw,360px)}
+.tab.active{background:var(--active);border-color:var(--accent)}
+.tab button{min-width:0;border:0;background:transparent;padding:0 12px;font-size:13px;border-radius:2px 0 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab button:hover{background:var(--hover)}
+.tab .tab-close{flex-shrink:0;padding:0 8px;font-size:19px;border-radius:0 2px 0 0}
+
+/* Прокручивается таблица; ширина документа и остальных абзацев не меняется. */
+.table-scroll{max-width:100%;overflow-x:auto;margin:16px 0}
+.table-scroll:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#preview table,#minimap-content table{border-collapse:collapse;min-width:100%;width:max-content;max-width:none;font-size:14px;line-height:1.5}
+#preview th,#preview td,#minimap-content th,#minimap-content td{border:1px solid var(--border);padding:9px 13px;min-width:100px;max-width:360px;overflow-wrap:anywhere}
+#preview th,#minimap-content th{background:var(--toolbar);font-weight:600}
+#preview tr:nth-child(even),#minimap-content tr:nth-child(even){background:var(--surface)}
+
+
+/* Образец берёт цвета из самой схемы. Фон и строки показывают редактор и подсветку. */
+.theme-sample{display:inline-block;flex:none;width:21px;height:16px;border-radius:4px;box-shadow:inset 0 0 0 1px var(--border);
+ background:linear-gradient(var(--accent),var(--accent)) 4px 4px/12px 2px,
+  linear-gradient(var(--syntax-heading),var(--syntax-heading)) 7px 7px/10px 2px,
+  linear-gradient(var(--syntax-code),var(--syntax-code)) 4px 10px/8px 2px var(--editor);
+ background-repeat:no-repeat}
+.theme-picker{margin-right:12px}
+.theme-picker>summary{display:flex;align-items:center;gap:7px;font-size:12px;white-space:nowrap;padding:5px 8px}
+.theme-picker>summary::after{content:'';width:5px;height:5px;flex:none;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg)}
+.theme-picker[open]>summary::after{transform:translateY(2px) rotate(225deg)}
+.theme-picker .menu{left:auto;right:0;z-index:30;min-width:212px;overflow:auto;overscroll-behavior:contain}
+.theme-picker .menu button{font-size:12px;padding-block:7px}
+.menu [data-command^="theme:"]{align-items:center;justify-content:flex-start;gap:9px;white-space:nowrap}
+.theme-picker button[aria-pressed=true]:not(:hover){background:var(--active)}
+.theme-picker button[aria-pressed=true]::after{content:"✓";margin-left:auto;font-weight:600}
+.theme-picker button:focus-visible{outline-offset:-2px}
+#splitter{flex:0 0 7px;cursor:col-resize;touch-action:none;background:var(--preview);position:relative}
+#splitter::after{content:"";position:absolute;top:0;bottom:0;left:3px;width:1px;background:var(--border)}
+#splitter:hover::after,#splitter:focus-visible::after,.resizing #splitter::after{left:2px;width:3px;background:var(--accent)}
+#splitter:focus-visible{outline:none}
+#splitter[hidden]{display:none}
+.resizing,.resizing *{cursor:col-resize!important;user-select:none}
+@media(max-width:650px){summary{padding:5px 6px;font-size:12px}textarea{padding:16px}#preview{padding:16px}}
+
+/* textarea остается единственным источником ввода; слой под ним показывает только цвета. */
+:root,[data-theme=ocean]{--syntax-heading:#c3a6ed;--syntax-marker:#f0b477;--syntax-code:#a7c78b;--syntax-link:#80bcff;--syntax-em:#f1d399;--syntax-quote:#b6adcf}
+[data-theme=graphite]{--syntax-heading:#c7a0df;--syntax-marker:#e9ac74;--syntax-code:#a4bd7c;--syntax-link:#79b7f4;--syntax-em:#e6cd98;--syntax-quote:#b6a5c6}
+[data-theme=amethyst]{--syntax-heading:#d5b0ff;--syntax-marker:#edb98a;--syntax-code:#b7d49a;--syntax-link:#91c8ff;--syntax-em:#f1d8aa;--syntax-quote:#c4abd6}
+[data-theme=indigo]{--syntax-heading:#c5b1ff;--syntax-marker:#efb58c;--syntax-code:#a9d0a4;--syntax-link:#90beff;--syntax-em:#ebd3a4;--syntax-quote:#bdb3df}
+.editor-pane{position:relative;background:var(--editor);overflow:hidden}
+#highlight,textarea{font:var(--editor-font-size,13.5px)/1.8 ui-monospace,"DejaVu Sans Mono",monospace;letter-spacing:normal;tab-size:4;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;padding:26px}
+#highlight{position:absolute;inset:0;margin:0;border:0;overflow:hidden;pointer-events:none;color:var(--text);background:var(--editor)}
+#highlight-content{font:inherit;white-space:inherit}
+#editor{position:relative;background:transparent;color:transparent;caret-color:var(--text)}
+#editor::selection{background:#89b4fa55;color:transparent}
+#highlight-content mark,#workspace-search mark{background:#ffcf48;color:#251a00;font:inherit;border-radius:2px;box-shadow:0 0 0 1px #e78c11}
+.syntax-heading{color:var(--syntax-heading);font-style:italic}
+.syntax-marker,.syntax-language{color:var(--syntax-marker);font-style:normal}
+.syntax-code{color:var(--syntax-code);font-style:normal}
+.syntax-link{color:var(--syntax-link);text-decoration:underline}
+.syntax-em,.syntax-strong,.syntax-del{color:var(--syntax-em)}
+.syntax-quote{color:var(--syntax-quote)}
+.syntax-html{color:var(--syntax-comment,var(--muted))}
+@media(max-width:650px){#highlight,textarea{padding:16px}}
+/* Системные контрастные цвета важнее подсветки; исходник остается читаемым. */
+@media(forced-colors:active){#highlight{display:none}#editor{color:CanvasText;caret-color:CanvasText}#editor::selection{background:Highlight;color:HighlightText}}
+
+.app-icon{width:25px;height:25px;object-fit:contain;margin-right:9px;flex-shrink:0}
+#about-close{position:absolute;top:8px;right:8px;width:28px;height:28px;margin:0;padding:0;display:grid;place-items:center;font-size:22px;line-height:1}
+#about{--popup-tint:98%;padding:20px 24px}
+.about-heading,.about-contact{display:flex;align-items:center;gap:14px}
+.about-icon{width:74px;height:74px;object-fit:contain}
+#about-title{font-size:23px}
+#build-version,#about small,.about-contact{font-size:12px;color:var(--muted)}
+#about>p{line-height:1.55;white-space:pre-line}
+.about-contact{flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding-bottom:15px;border-bottom:1px solid var(--border)}
+#about h3{margin:14px 0 5px;font-size:13px}
+#about summary{font-size:13px;padding:5px 4px}
+#about summary::before{content:"›";display:inline-block;margin-right:8px;color:var(--muted)}
+#about details[open] summary::before{transform:rotate(90deg)}
+#about small{display:block;margin-top:12px}
+
+/* Светлые схемы используют темные цвета текста и синтаксиса на всех поверхностях. */
+[data-theme=cocoa]{--text:#efe4d6;--muted:#c7b29d;--editor:#302720;--preview:#29221d;--toolbar:#46372b;--surface:#3a2e25;--border:#66503f;--hover:#534132;--active:#695038;--accent:#e4b880;--code:#241d18;--syntax-heading:#d2b6e8;--syntax-marker:#efb579;--syntax-code:#b8ce9b;--syntax-link:#a3c6e8;--syntax-em:#f2d497;--syntax-quote:#cdbbad}
+[data-theme=light]{color-scheme:light;--text:#1f2328;--muted:#59636e;--editor:#fff;--preview:#fff;--toolbar:#f6f8fa;--surface:#f6f8fa;--border:#d1d9e0;--hover:#eaeef2;--active:#ddf4ff;--accent:#0969da;--code:#f6f8fa;--directory-gray:#59636e;--unsaved-file:#bc4c00}
+[data-theme=ivory]{color-scheme:light;--text:#3d352c;--muted:#6f6252;--editor:#faf6ed;--preview:#fffaf1;--toolbar:#eee5d6;--surface:#f3ecdf;--border:#c8bba7;--hover:#e5dac8;--active:#ddceb6;--accent:#775122;--code:#eee6d8}
+[data-theme=daylight]{color-scheme:light;--text:#26354b;--muted:#576780;--editor:#f6f9ff;--preview:#ffffff;--toolbar:#e5ecf8;--surface:#edf2fa;--border:#b7c5da;--hover:#dce6f5;--active:#cbdcf5;--accent:#2c5f9d;--code:#e9eef6}
+[data-theme=lavender]{color-scheme:light;--text:#3b3049;--muted:#6f607f;--editor:#faf7ff;--preview:#fdfbff;--toolbar:#eee5f7;--surface:#f3edf9;--border:#c8b7db;--hover:#e7dbf2;--active:#dccbed;--accent:#704399;--code:#ece4f4}
+.work-area{display:flex;flex:1;min-height:0;min-width:0}
+.work-area main{min-width:0}
+#zoom{font:inherit;color:var(--muted);background:transparent;border:0;padding:0 3px}
+
+/* Миникарта не перехватывает текстовые события и не создает фокусируемые копии ссылок. */
+:root{--minimap-width:68px}
+#minimap{position:relative;width:var(--minimap-width);flex-shrink:0;overflow:hidden;background:var(--preview);border-left:1px solid var(--border);cursor:pointer;touch-action:none}
+#minimap-content{position:absolute;top:0;left:0;transform-origin:top left;pointer-events:none;overflow:hidden;color:var(--text);background:var(--editor)}
+#minimap-content pre{margin:0;white-space:pre-wrap;overflow-wrap:break-word;padding:26px;font:var(--mini-font-size,13.5px)/1.8 ui-monospace,"DejaVu Sans Mono",monospace;tab-size:4}
+#minimap[data-mode=preview] #minimap-content{padding:22px 36px;line-height:1.75;background:var(--preview);overflow-wrap:anywhere}
+#minimap[data-mode=preview] pre{background:var(--code);padding:18px;border-radius:5px;font:13px ui-monospace,monospace;white-space:pre;overflow:auto}
+#minimap[data-mode=preview] h1{font-size:29px;line-height:1.3;border-bottom:1px solid var(--border);padding-bottom:15px}
+#minimap[data-mode=preview] h1:first-child{margin-top:0}
+#minimap[data-mode=preview] h2{font-size:22px}
+#minimap[data-mode=preview] code{font:13px ui-monospace,monospace}
+#minimap-viewport{position:absolute;left:0;right:0;pointer-events:none;border:1px solid var(--accent);background:#89b4fa33}
+#minimap:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media(max-width:650px){:root{--minimap-width:48px}#minimap-content pre,#minimap[data-mode=preview] #minimap-content{padding:16px}}
+#search label{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0;font-size:13px}
+#search label[hidden],#search button[hidden]{display:none}
+#search input{flex:1;max-width:75%}
+
+/* Умбра: слабый коричневый оттенок нейтрального графита. */
+[data-theme=umber]{--text:#e4dfda;--muted:#b4aca5;--editor:#2c2927;--preview:#262422;--toolbar:#383431;--surface:#312e2b;--border:#514b45;--hover:#423c37;--active:#51463c;--accent:#c5ab8e;--code:#211f1d;--syntax-heading:#c7a8dc;--syntax-marker:#d9aa7d;--syntax-code:#a9bd91;--syntax-link:#91b9de;--syntax-em:#dac39b;--syntax-quote:#bcaebf}
+
+/* Масштаб просмотра независим от textarea; миникарта получает те же метрики. */
+#preview-zoom{font:inherit;color:var(--muted);background:transparent;border:0;padding:0 3px}
+#preview,#minimap[data-mode=preview] #minimap-content{font-size:calc(16px * var(--preview-scale,.9))}
+#preview h1,#minimap[data-mode=preview] h1{font-size:calc(29px * var(--preview-scale,.9))}
+#preview h2,#minimap[data-mode=preview] h2{font-size:calc(22px * var(--preview-scale,.9))}
+#preview code,#minimap[data-mode=preview] code,#minimap[data-mode=preview] pre{font-size:calc(13px * var(--preview-scale,.9))}
+#preview table,#minimap-content table{font-size:calc(14px * var(--preview-scale,.9))}
+
+#minimap[hidden]{display:none}
+.theme-menu summary,.ide-zoom summary{font-size:13px;padding:8px 10px}
+.theme-options{max-height:260px;overflow:auto;padding-left:12px}
+.theme-options button[aria-pressed=true],.ide-zoom button[aria-pressed=true]{background:var(--active)}
+nav .menu{width:max-content;max-width:calc(var(--ide-width,100vw) - 16px);max-height:calc(100vh - 60px);overflow:auto}
+.language-menu summary{font-size:13px;padding:8px 10px}
+.language-menu summary::after{content:"▸";float:right;color:var(--muted)}
+.language-menu[open] summary::after{content:"▾"}
+.language-menu>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;margin:4px 0}
+.language-menu button:first-child{grid-column:span 2}
+.language-menu button[aria-pressed=true]{background:var(--active)}
+nav .menu details:not([open]) summary:not(:hover){background:none}
+.ide-zoom summary::after{content:attr(data-value) " ▸";float:right;color:var(--muted)}
+.ide-zoom[open] summary::after{content:attr(data-value) " ▾"}
+.ide-zoom>div{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;margin:4px 0}
+
+/* Верхние группы имеют раскрываемые пункты; при узком окне панель переносится. */
+header{height:auto;min-height:36.75px;flex-wrap:wrap;gap:4px;padding:3px 10px}
+#markdown-tools,#puml-tools{display:flex;flex-wrap:wrap;min-width:0}
+#markdown-tools{gap:2px}
+/* Режимы и настройки сохраняют место справа. Переносятся только целые группы. */
+#puml-tools{flex:1 1 0}
+#puml-tools summary{padding-inline:4px;white-space:nowrap}
+#puml-tools:not([hidden]) ~ .appearance-pickers,
+#puml-tools:not([hidden]) ~ .mode-tools{align-self:flex-start;margin-top:2px}
+#markdown-tools .menu,#puml-tools .menu{min-width:175px;max-height:60vh;overflow:auto}
+/* У WebKit есть отдельная заливка текста отключённых кнопок. */
+:is(#markdown-tools,#puml-tools) button:disabled{
+ color:inherit;-webkit-text-fill-color:currentColor;opacity:1;cursor:default;
+}
+#navigation{width:220px;flex-shrink:0;overflow:auto;background:var(--surface);border-right:1px solid var(--border);font-size:12px}
+#navigation[hidden],#navigation-content[hidden]{display:none}
+.navigation-actions{display:flex;gap:4px;padding:8px}
+.navigation-actions button{background:var(--toolbar);border:1px solid var(--border);border-radius:3px;font-size:11px;padding:4px}
+#navigation-selection{padding:0 8px;color:var(--muted);overflow-wrap:anywhere;font-size:10px}
+.tree-directory summary{font-size:12px;padding:2.5px 5px;line-height:18px;white-space:nowrap;width:max-content;min-width:100%;border-radius:0}
+.tree-directory summary::before{content:'▸';display:inline-block;width:16px}
+.tree-directory[open]>summary::before{content:'▾'}
+.tree-directory[open]>summary{background:transparent}
+.tree-directory>div{padding-left:14px}
+.tree-directory summary.selected{background:var(--active)}
+.tree-file{display:block;width:max-content;min-width:100%;background:none;border:0;padding:2.5px 8px;line-height:18px;text-align:left;font-size:12px;white-space:nowrap}
+.tree-file[aria-selected=true]{background:var(--active)}
+#create-parent{overflow-wrap:anywhere;color:var(--muted);font-size:12px}
+#create-error{color:var(--accent);font-size:12px}
+#create-entry input{width:100%;margin:8px 0}
+@media(max-width:800px){#navigation{width:170px}#markdown-tools summary{padding:5px 6px}.theme-picker{margin-right:4px}}
+
+/* При недостатке места предел 20% окна имеет приоритет над прежним минимумом. */
+#navigation{width:var(--navigation-width,220px);max-width:calc(var(--ide-width,100vw) / 3)}
+#navigation-splitter{width:6px;flex-shrink:0;cursor:col-resize;touch-action:none;background:var(--surface)}
+#navigation-splitter:hover,#navigation-splitter:focus-visible{background:var(--accent)}
+#navigation-splitter[hidden]{display:none}
+.navigation-actions{gap:2px;padding:8px 2px}
+.navigation-actions button{font-size:10px;padding:4px 2px;white-space:nowrap;flex:1 1 auto;min-width:0}
+#markdown-tools[hidden],#puml-tools[hidden]{display:none}
+.plantuml-diagram{max-width:none;width:auto;height:auto;zoom:var(--preview-scale,.9)}
+@media(max-width:800px){#navigation{width:var(--navigation-width,170px)}.navigation-actions button{font-size:8px;padding:4px 0;letter-spacing:-.6px}}
+/* Полоса остаётся на месте независимо от открытой панели. */
+#panel-shortcuts{width:40px;flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0;background:var(--toolbar);border-right:1px solid var(--border)}
+#panel-shortcuts button{width:32px;height:32px;display:grid;place-items:center;border:1px solid transparent;border-radius:4px;background:transparent}
+#panel-shortcuts button[hidden],#space[hidden],#calendar[hidden]{display:none}
+#panel-shortcuts button:hover{background:var(--hover)}
+#panel-shortcuts button[aria-expanded=true]{background:var(--active);border-color:var(--accent)}
+#panel-shortcuts svg{width:23px;height:23px;stroke:currentColor;stroke-width:1.5;fill:var(--toolbar);stroke-linejoin:round}
+#space,#calendar{width:var(--navigation-width,220px);max-width:calc(var(--ide-width,100vw) / 3);flex-shrink:0;background:var(--surface);border-right:1px solid var(--border)}
+.panel-title{height:32px;padding:8px 10px;background:var(--toolbar);border-bottom:1px solid var(--border);font-size:12px}
+#markdown-tools summary,#markdown-tools .menu button,#puml-tools summary,#puml-tools .menu button{font-size:12px}
+/* Каждая ветка рисует свой отрезок: последний ребёнок обрывает вертикаль у середины строки. */
+.tree-directory>div{padding-left:18px}
+.tree-directory>div>details,.tree-directory>div>.tree-file{position:relative}
+.tree-directory>div>details::before,.tree-directory>div>.tree-file::before{content:"";position:absolute;left:-8px;top:0;bottom:0;border-left:1px solid var(--muted);opacity:.5;pointer-events:none}
+.tree-directory>div>details:last-child::before,.tree-directory>div>.tree-file:last-child::before{height:11.5px;bottom:auto}
+.tree-directory>div>details::after,.tree-directory>div>.tree-file::after{content:"";position:absolute;left:-8px;top:11.5px;width:8px;border-top:1px solid var(--muted);opacity:.5;pointer-events:none}
+@media(max-width:800px){#space,#calendar{width:var(--navigation-width,170px)}}
+
+/* Яркая граница показывает место вставки, не меняя ширину вкладок. */
+#tabs{position:relative;touch-action:pan-x}
+#tabs [role=tab]{user-select:none}
+#tabs.dragging-tabs,#tabs.dragging-tabs button{cursor:grabbing}
+.tab-dragging{opacity:.55}
+#tab-drop-marker,.terminal-drop-marker{position:absolute;top:2px;width:4px;height:24px;transform:translateX(-50%);border-radius:2px;background:var(--accent);box-shadow:0 0 5px var(--accent);z-index:3;pointer-events:none}
+
+/* Дерево пространства использует безопасные текстовые подписи и общий размер панели. */
+#space { display:flex;flex-direction:column;overflow:hidden;min-height:0; }
+#space .panel-title,.workspace-current{display:flex;align-items:center;padding:3px 5px 3px 8px;gap:1px;flex-shrink:0}
+#space .panel-title{justify-content:space-between;font-size:11px}
+#space .panel-title button:first-child{margin-left:auto}
+.workspace-controls{padding:7px 7px 2px}
+#workspace-switch,#workspace-forget{
+ display:flex;align-items:center;gap:7px;width:100%;margin:0;padding:5px 7px;
+ font-size:12px;border:1px solid var(--border);border-radius:4px;color:var(--text);background:var(--editor);
+}
+.workspace-picker span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.workspace-picker::after{content:'';width:6px;height:6px;margin:0 3px 3px 0;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.workspace-picker[aria-expanded=true]::after{transform:rotate(225deg);margin-bottom:-3px}
+.workspace-kind{width:17px;height:17px;flex-shrink:0;fill:var(--editor);stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round}
+.kind-folder{color:#e6ab45}
+:is([data-theme=light],[data-theme=ivory],[data-theme=daylight],[data-theme=lavender],[data-theme=paper],[data-theme=mint],[data-theme=sand],[data-theme=noontime],[data-theme=cource]) .kind-folder{color:#a05a00}
+.kind-space{color:var(--accent)}
+.workspace-dialog #workspace-forget{margin:12px 0;font-size:14px}
+.workspace-dialog .workspace-description{font-size:13px;line-height:1.45;margin:7px 0}
+.workspace-dialog .workspace-options{position:static;width:100%;max-height:30vh;margin-bottom:10px}
+.workspace-controls .workspace-options{width:min(420px,100vw - 16px);max-height:min(420px,60vh)}
+.workspace-options [role=option]{display:flex;align-items:center;gap:10px;cursor:pointer;padding:6px 10px;border-radius:4px;font-size:13px}
+.workspace-options [role=option]>span,.workspace-options small{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-options small{font-size:11px;color:var(--muted);margin-top:1px}
+.workspace-options [aria-selected=true]::after{content:'✓';margin-left:auto;color:var(--accent)}
+.workspace-options .focused{background:var(--active)}
+.workspace-options [role=option]:hover{background:var(--popup-selected);color:white;--muted:#e5f1fc;--accent:white}
+.workspace-options [role=option]:hover .workspace-kind{color:white;fill:var(--popup-selected)}
+.workspace-dialog select{display:block;width:min(440px,70vw);margin:12px 0}
+#space .workspace-tool{display:grid;place-items:center;flex:none;width:24px;height:24px;padding:4px;border:none;border-radius:4px;background:transparent}
+.workspace-tool svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+.workspace-tool[data-icon=more] svg path{stroke-width:3}
+.workspace-current{border-bottom:1px solid var(--border)}
+.workspace-current .workspace-path{flex:1;min-width:0;padding:5px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-decoration:none;font-weight:600}
+#space [data-path]:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
+.workspace-tree [aria-disabled=true],.workspace-tree .workspace-cut{opacity:.55}
+.workspace-tree [aria-disabled=true]{cursor:default}
+.workspace-context hr{border:0;border-top:1px solid var(--border);margin:4px}
+.workspace-context button[data-shortcut]::after{content:attr(data-shortcut);float:right;padding-left:22px;font-size:11px;color:var(--muted)}
+#about pre{max-width:60vw;max-height:28vh;overflow:auto;white-space:pre-wrap;font-size:11px}
+@media(max-width:720px){#space .panel-title{padding:3px;font-size:10px}#space .workspace-tool{width:21px;padding:2px}}
+
+#space > button { display:block; max-width:100%; margin:6px; overflow-wrap:anywhere; }
+.workspace-root { white-space:normal; text-align:left; }
+.workspace-tree-pane { display:flex;flex:1;min-height:0; }
+.workspace-tree { padding:4px;overflow:auto;flex:1;min-height:0;min-width:0; }
+.workspace-minimap{position:relative;flex:0 0 calc(var(--minimap-width) / 2);overflow:hidden;background:var(--preview);border-left:1px solid var(--border);cursor:pointer;touch-action:none;user-select:none}
+.workspace-minimap:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.workspace-minimap svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:var(--muted)}
+.workspace-minimap .map-file{opacity:.6}
+.workspace-minimap .map-open{fill:var(--accent);opacity:.74}
+.workspace-minimap .map-closed{fill:var(--text);opacity:.62}
+.workspace-minimap .map-modified{fill:var(--git-modified)}
+.workspace-minimap .map-added{fill:var(--git-added)}
+.workspace-minimap .map-untracked{fill:var(--git-untracked)}
+.workspace-minimap .map-ignored{fill:var(--git-ignored)}
+.workspace-minimap .map-deleted{fill:var(--git-deleted)}
+.workspace-minimap .map-unsaved{fill:var(--unsaved-file)}
+.workspace-map-frame{position:absolute;top:0;left:0;right:0;background:#89b4fa33;border:1px solid var(--accent);cursor:grab}
+.workspace-minimap:active .workspace-map-frame{cursor:grabbing}
+.workspace-map-selection{position:absolute;right:0;width:5px;height:4px;transform:translateY(-50%);background:var(--accent);pointer-events:none}
+.workspace-tree details > div { margin-left:12px; border-left:1px solid var(--border); padding-left:6px; }
+.workspace-tree summary { cursor:pointer; overflow-wrap:anywhere; }
+.workspace-tree .selected { background:var(--active); }
+.workspace-badge { width:12px; height:12px; margin-right:4px; vertical-align:middle; fill:none; stroke:currentColor; stroke-width:1.5; }
+.workspace-dialog:not(.workspace-create) input { display:block; width:min(440px,70vw); margin:12px 0; }
+.workspace-create form>label{display:block;font-size:13px;font-weight:500;margin:12px 0 4px}
+.workspace-create input:not([type=radio]){width:100%}
+.workspace-path-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center}
+dialog.workspace-create button.workspace-browse{display:grid;place-items:center;margin:0;padding:7px 10px;background:var(--active)}
+dialog.workspace-create button.workspace-browse:hover{background:var(--popup-selected);color:white}
+.workspace-browse svg{width:18px;height:18px}
+.workspace-window{display:flex;flex-wrap:wrap;gap:6px 20px;margin:14px 0}
+.workspace-window label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.workspace-window input{margin:0;accent-color:var(--accent)}
+.workspace-create [role=alert]{color:var(--popup-danger);margin:8px 0}
+.workspace-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px}
+.workspace-folder-window p{white-space:pre-wrap;max-height:40vh;overflow:auto}
+#space > button { background:var(--toolbar); border:1px solid var(--border); border-radius:3px; font-size:11px; padding:5px 7px; }
+#space button:hover { background:var(--hover); }
+.workspace-tree details > summary { background:transparent; font-size:12px; line-height:18px; padding:2.5px 2px; border-radius:0; }
+.workspace-tree summary::before { content:'▸'; display:inline-block; width:14px; }
+.workspace-tree details[open] > summary::before { content:'▾'; }
+.workspace-tree summary.selected { background:var(--active); }
+
+#manual-navigation{width:var(--navigation-width,220px);max-width:calc(var(--ide-width,100vw) / 3);flex-shrink:0;overflow:auto;background:var(--surface);border-right:1px solid var(--border)}
+#manual-navigation[hidden]{display:none}
+#manual-contents button{display:block;width:100%;text-align:left;font-size:12px;padding:7px 8px;overflow-wrap:anywhere;border:0;background:transparent}
+#manual-contents button:hover{background:var(--hover)}
+.modes button:disabled{opacity:.35;cursor:default}
+.modes button:disabled:hover{background:transparent}
+
+/* Меню пространства и яркий маркер сохраняют привычную механику вкладок. */
+.workspace-context{position:fixed;z-index:100;padding:5px;max-height:90vh;overflow:auto}
+.workspace-context button{display:block;width:100%;text-align:left;background:none;border:0;padding:7px 12px;font-size:12px}
+.workspace-context button:enabled:hover,.workspace-context button:focus{background:var(--active)}
+.workspace-tree .workspace-insert{box-shadow:0 -4px 0 0 var(--accent);position:relative}
+.workspace-tree .workspace-drop,.workspace-root.workspace-drop{outline:3px solid var(--accent);background:var(--active)}
+.workspace-root{font-size:11px;padding:8px;overflow-wrap:anywhere;cursor:context-menu}
+/* Слой цвета обязан иметь те же метрики глифов, что и нативный ввод. */
+#highlight-content,#highlight-content span{font-family:inherit;font-size:inherit;font-weight:normal;font-style:normal;letter-spacing:normal;font-variant-ligatures:none}
+#editor,#highlight{font-variant-ligatures:none}
+
+#panel-shortcuts button:disabled{opacity:.35;cursor:default}
+#panel-shortcuts button:disabled:hover{background:transparent}
+
+/* Подсветка PlantUML меняет только цвет: метрики совпадают с textarea. */
+.puml-keyword,.puml-section{color:var(--syntax-heading)}
+.puml-type{color:var(--syntax-em)}
+.puml-string,.puml-color{color:var(--syntax-code)}
+.puml-arrow,.puml-number{color:var(--syntax-marker)}
+.puml-comment,.puml-punctuation{color:var(--syntax-comment,var(--muted))}
+
+#preview.diagram-preview{cursor:grab}
+#preview.diagram-panning,#preview.diagram-panning *{cursor:grabbing;user-select:none}
+.plantuml-diagram{user-select:none;touch-action:none;-webkit-user-drag:none}
+
+/* Названия каталогов выделены без наследования жирности дочерними файлами. */
+#file-tree summary.directory-label,.workspace-tree summary.directory-label{font-weight:700}
+.tree-icon{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-right:5px;vertical-align:middle;flex-shrink:0;pointer-events:none}
+.tab .file-icon,.tab .file-icon svg{width:15px;height:15px}
+.file-icon{font-size:10px;line-height:1;font-weight:700;box-sizing:border-box}
+.icon-md{color:#65a8e8}.icon-puml{color:#b58ae0}.icon-txt{color:var(--muted)}
+.trash-icon{font-size:0;position:relative;border:1.5px solid currentColor;border-top:0;border-radius:0 0 3px 3px;width:9px;height:10px;margin-left:3px;margin-right:8px}
+.trash-icon::before{content:'';position:absolute;left:-2px;right:-2px;top:-2px;border-top:1.5px solid currentColor}
+.trash-icon::after{content:'';position:absolute;left:2px;top:-5px;width:3px;height:3px;border:1px solid currentColor;border-bottom:0}
+.directory-color-dialog input[type=color]{width:70px;height:36px;vertical-align:middle;margin-right:12px}
+
+/* Нейтральный серый каталогов меняется вместе со светлотой выбранной темы. */
+:root{--directory-gray:#aeb0b5}
+[data-theme=ivory],[data-theme=daylight],[data-theme=lavender]{--directory-gray:#696b70}
+.workspace-path,#navigation-selection{font-size:13px;text-decoration:underline;text-underline-offset:3px;line-height:1.5;padding:8px;margin:0;overflow-wrap:anywhere}
+#puml-tools .menu{min-width:255px;max-width:calc(100vw - 20px)}
+@media(max-width:800px){#puml-tools > details{position:static}#puml-tools .menu{position:fixed;top:auto;left:10px;right:10px;min-width:0}}
+
+.icon-png{color:#55b4a3}.icon-jpeg{color:#e6a252}.icon-gif{color:#c18be0}.icon-webp{color:#7eb85a}.icon-bmp{color:#69a6d8}.icon-ico{color:#d784aa}.icon-svg{color:#c5aa52}
+
+/* Цвет относится к несохраненному имени, независимо от активности вкладки. */
+:root{--unsaved-file:#ffc184}
+[data-theme=ivory],[data-theme=daylight],[data-theme=lavender]{--unsaved-file:#b94d00}
+.tree-file.unsaved{color:var(--unsaved-file)}
+/* Полоса номеров не прокручивается горизонтально и не перехватывает выделение. */
+.has-line-numbers #editor,.has-line-numbers #highlight{padding-left:calc(var(--gutter-width) + var(--author-width) + 26px)}
+#line-numbers{position:absolute;top:0;bottom:0;left:0;width:calc(var(--gutter-width) + var(--author-width));overflow:hidden;user-select:none;background:var(--editor);color:var(--muted);border-right:1px solid var(--border);text-align:right}
+#line-numbers[hidden]{display:none}
+.line-measure{position:absolute;top:0;left:0;visibility:hidden;pointer-events:none;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal}
+@media(max-width:650px){.has-line-numbers #editor,.has-line-numbers #highlight{padding-left:calc(var(--gutter-width) + var(--author-width) + 16px)}}
+
+/* Терминал занимает долю высоты окна, оставляя боковой ярлык постоянно доступным. */
+.work-content{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+.document-area{display:flex;flex:1;min-width:0;min-height:0}
+#terminal-shortcut{margin-top:auto}
+#terminal-panel{position:relative;display:flex;flex-direction:column;flex-shrink:0;min-height:0;background:#141b23;color:#e2e8f0;border-top:1px solid var(--border)}
+#terminal-panel[hidden],.terminal-view[hidden]{display:none}
+#terminal-splitter{height:5px;flex-shrink:0;cursor:row-resize;touch-action:none;background:var(--border)}
+#terminal-splitter:hover,#terminal-splitter:focus-visible{background:var(--accent)}
+.terminal-panes{display:flex;flex:1;min-height:0}
+.terminal-pane{display:flex;flex-direction:column;flex-basis:0;min-width:min(160px,calc(50% - 3px))}
+.terminal-divider{flex:0 0 5px;cursor:col-resize;touch-action:none;background:var(--border)}
+.terminal-divider:hover,.terminal-divider:focus-visible,.terminal-divider:active{background:var(--accent)}
+.terminal-toolbar{height:27px;display:flex;flex-shrink:0;background:var(--toolbar);color:var(--text)}
+.terminal-toolbar [role=tablist]{position:relative;display:flex;flex:1;overflow-x:auto;overflow-y:hidden;min-width:0;scrollbar-width:thin}
+.terminal-toolbar [role=tab]{touch-action:none;user-select:none;cursor:grab}
+.terminal-panes.dragging-tabs,.terminal-panes.dragging-tabs *{cursor:grabbing}
+.terminal-pane.current:not(:only-child) [aria-selected=true]{box-shadow:inset 0 -2px var(--accent)}
+.terminal-tab{display:flex;flex-shrink:0;border-right:1px solid var(--border)}
+.terminal-toolbar button{border:0;background:transparent;color:inherit;font-size:12px;padding:3px 8px;white-space:nowrap}
+.terminal-toolbar button:hover,.terminal-toolbar [aria-selected=true]{background:var(--active)}
+.terminal-toolbar button:disabled{opacity:.3;cursor:default}
+.terminal-message{font-size:12px;color:#ffb88c;padding:0 8px;flex-shrink:0}
+.terminal-message:empty{display:none}
+.terminal-views{flex:1;min-height:0;min-width:0;position:relative;overflow:hidden}
+.terminal-view{position:absolute;inset:0;padding:2px 6px}
+.terminal-view .xterm{height:100%}
+.terminal-view textarea{padding:0;font:inherit}
+
+.appearance-pickers{display:flex;align-items:center;margin-left:auto;flex-shrink:0}
+[data-theme=paper]{color-scheme:light;--text:#292929;--muted:#626262;--editor:#fffefb;--preview:#ffffff;--toolbar:#eeedea;--surface:#f5f4f0;--border:#c5c2bb;--hover:#e4e1da;--active:#d5dce5;--accent:#315d8a;--code:#efeee9;--directory-gray:#636363;--unsaved-file:#9a4000}
+[data-theme=mint]{color-scheme:light;--text:#243d35;--muted:#516d61;--editor:#f1faf5;--preview:#f8fffa;--toolbar:#dfede4;--surface:#e8f3ec;--border:#b0c9ba;--hover:#d2e6d9;--active:#bfdccc;--accent:#286548;--code:#e0eee5;--directory-gray:#636363;--unsaved-file:#9a4000}
+[data-theme=midnight]{color-scheme:dark;--text:#dce1ec;--muted:#a4aec2;--editor:#141824;--preview:#111520;--toolbar:#202738;--surface:#1b2130;--border:#39445b;--hover:#2c354b;--active:#364969;--accent:#99bbf0;--code:#0e121c;--syntax-heading:#e2c5ff;--syntax-marker:#ffd09e;--syntax-code:#c5e3ad;--syntax-link:#b6d9ff;--syntax-em:#ffe2ad;--syntax-quote:#d6c7e2;--directory-gray:#c1c3c6;--unsaved-file:#ffcc8e;}
+[data-theme=forest]{color-scheme:dark;--text:#dce7dd;--muted:#a5bbab;--editor:#1d2a24;--preview:#19251f;--toolbar:#2a3b30;--surface:#243329;--border:#455c4b;--hover:#354b3c;--active:#45624b;--accent:#a7cba5;--code:#152019;--syntax-heading:#e2c5ff;--syntax-marker:#ffd09e;--syntax-code:#c5e3ad;--syntax-link:#b6d9ff;--syntax-em:#ffe2ad;--syntax-quote:#d6c7e2;--directory-gray:#c1c3c6;--unsaved-file:#ffcc8e;}
+[data-theme=gray]{color-scheme:dark;--text:#f8f8f8;--muted:#e1e1e1;--editor:#57595c;--preview:#505255;--toolbar:#686a6d;--surface:#606265;--border:#929498;--hover:#75777b;--active:#454f60;--accent:#c5dcff;--code:#484a4d;--syntax-heading:#e2c5ff;--syntax-marker:#ffd09e;--syntax-code:#c5e3ad;--syntax-link:#b6d9ff;--syntax-em:#ffe2ad;--syntax-quote:#d6c7e2;--directory-gray:#c1c3c6;--unsaved-file:#ffcc8e;}
+[data-theme=sand]{color-scheme:light;--text:#29251e;--muted:#51493d;--editor:#c7bead;--preview:#d1c9b9;--toolbar:#b7ab96;--surface:#bfb49f;--border:#8c806d;--hover:#a99b82;--active:#aa9472;--accent:#503d24;--code:#b8ac96;--directory-gray:#636363;--unsaved-file:#9a4000}
+
+
+[data-theme=noontime]{color-scheme:light;--text:#2c3e50;--muted:#5e6c79;--editor:#ffffff;--preview:#ffffff;--toolbar:#eef2f5;--surface:#f6f8fa;--border:#bdc8d2;--hover:#e3ebf1;--active:#cddfeb;--accent:#315f83;--code:#f0f3f6;--directory-gray:#636363;--unsaved-file:#a14500}
+[data-theme=cource]{color-scheme:light;--text:#444444;--muted:#626262;--editor:#f5f5f5;--preview:#ffffff;--toolbar:#d3d3d3;--surface:#eeeeee;--border:#b2b1b1;--hover:#e2e2e2;--active:#c4dceb;--accent:#30668c;--code:#e2e2e2;--directory-gray:#636363;--unsaved-file:#a14500}
+[data-theme=cource-night]{color-scheme:dark;--text:#e5edf2;--muted:#b3c7d4;--editor:#1c262b;--preview:#202e36;--toolbar:#3c4b57;--surface:#2c3a44;--border:#526773;--hover:#405462;--active:#3e6077;--accent:#8ec8f0;--code:#172126;--syntax-heading:#dbbdf7;--syntax-marker:#efbc88;--syntax-code:#b4d5a1;--syntax-link:#91caff;--syntax-em:#f0d198;--syntax-quote:#c7bdd9;--directory-gray:#b7c4cc;--unsaved-file:#f3bc83;}
+
+
+.appearance-menu{color:var(--text);font-size:12px;margin-right:8px}
+.appearance-menu>summary{font-size:12px;white-space:nowrap;border:1px solid var(--border);background:var(--surface);padding:4px 7px}
+.appearance-menu>summary[aria-disabled=true]{opacity:.5;cursor:default}
+@media(max-width:1250px){
+ #puml-tools summary{padding-inline:3px}
+ #puml-tools:not([hidden]) + .appearance-pickers .appearance-menu{margin-right:3px}
+ #puml-tools:not([hidden]) + .appearance-pickers .appearance-menu>summary{padding-inline:3px}
+ #puml-tools:not([hidden]) + .appearance-pickers .theme-picker{margin-right:4px}
+}
+@media(max-width:900px){
+ #puml-tools{order:1;flex-basis:100%}
+ #puml-tools:not([hidden]) + .appearance-pickers{flex:1 1 0;min-width:0;flex-wrap:wrap;justify-content:flex-end}
+}
+@media(max-width:480px){.theme-picker>summary{padding-inline:4px;gap:4px}.theme-picker>summary .theme-sample{display:none}}
+.settings-panel{position:absolute;right:0;top:30px;z-index:30;width:300px;max-width:calc(100vw - 20px);max-height:75vh;overflow:auto;padding:12px}
+.settings-panel label{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;margin:8px 0}
+.settings-panel input[type=range]{width:100%;accent-color:var(--accent)}
+.settings-panel select{max-width:170px}
+.settings-panel .settings-check{justify-content:flex-start;flex-wrap:nowrap}
+.settings-panel input[type=checkbox]{accent-color:var(--accent)}
+.settings-panel .unavailable{opacity:.5}
+.settings-panel .settings-hint{font-size:11px;line-height:1.45;color:var(--muted);margin:6px 0}
+.diagram-presets{display:flex;gap:4px}
+@media(max-width:800px){.appearance-menu{margin-right:4px}.appearance-menu>summary{padding:4px}.settings-panel{position:fixed;top:72px;right:10px}}
+
+/* Холст заменяет текстовые поверхности, сохраняя вкладки, пространство и терминал. */
+main.has-mindmap > .editor-pane, main.has-mindmap > #preview,
+main.has-mindmap > #splitter { display:none !important; }
+body.mindmap-active #minimap { display:none; }
+.mindmap-editor { flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;color:var(--text);background:var(--editor); }
+.mindmap-editor[hidden] {display:none;}
+.mindmap-toolbar {display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:7px;border-bottom:1px solid var(--border);}
+.mindmap-toolbar button {padding:5px 8px;white-space:nowrap;}
+.mindmap-hint {font-size:12px;opacity:.75;}
+.mindmap-scroll {flex:1;min-height:0;overflow:auto;position:relative;touch-action:none;}
+.mindmap-extent {position:relative;}
+.mindmap-surface {position:absolute;left:0;top:0;transform-origin:0 0;background-image:radial-gradient(circle,rgba(128,145,160,.3) 1px,transparent 1px);background-size:20px 20px;}
+.mindmap-links {position:absolute;left:0;top:0;overflow:visible;pointer-events:none;color:var(--text);}
+.mindmap-links > path {fill:none;stroke:var(--muted);stroke-width:3;pointer-events:stroke;cursor:pointer;}
+.mindmap-links > path.selected,.mindmap-links > path:focus {stroke:var(--accent);stroke-width:5;outline:none;}
+.mindmap-node {position:absolute;width:260px;box-sizing:border-box;border:2px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:0 4px 14px #0003;overflow:hidden;}
+.mindmap-node.selected {border-color:var(--accent);}
+.mindmap-node-header {padding:8px 10px;background:var(--editor);border-bottom:1px solid var(--border);cursor:grab;user-select:none;touch-action:none;font:12px system-ui;}
+.mindmap-node-header:focus {outline:2px solid var(--accent);outline-offset:-3px;}
+.mindmap-node textarea {display:block;box-sizing:border-box;width:100%;padding:10px;resize:none;overflow:hidden;min-height:64px;border:0;background:transparent;color:var(--text);font:14px/1.5 system-ui;}
+.mindmap-node textarea:focus {outline:1px solid var(--accent);outline-offset:-2px;}
+.mindmap-child {position:relative;margin:0 9px 8px;border:1px solid var(--border);border-radius:5px;}
+.mindmap-child textarea {padding-right:28px;}
+.mindmap-child > button {position:absolute;right:2px;top:2px;padding:1px 5px;}
+.mindmap-add-child {margin:0 9px 9px;font-size:12px;}
+.icon-mindmap {color:var(--accent);}
+@media(max-width:800px){.mindmap-hint{width:100%;}.mindmap-toolbar{gap:3px;}.mindmap-toolbar button{font-size:12px;padding:4px 6px;}}
+
+.mindmap-node textarea {height:auto;}
+.mindmap-toolbar button,.mindmap-node button {border:1px solid var(--border);border-radius:5px;background:var(--surface);color:var(--text);}
+.mindmap-toolbar button:hover,.mindmap-node button:hover {background:var(--hover);}
+
+body.mindmap-active .text-zoom-tools {display:none;}
+
+.navigation-actions {flex-wrap:wrap;}
+.navigation-actions button {flex:1 1 45%;font-size:11px;}
+@media(max-width:800px){.navigation-actions button{font-size:10px;letter-spacing:normal;}}
+
+/* Пустое пространство не создаёт фиктивную вкладку и не меняет настройку миникарты. */
+#empty-space,main.empty>.editor-pane,main.empty~#minimap,.menu button[hidden],#diagram-settings[hidden]{display:none}
+main.empty>#empty-space{display:grid;margin:auto;gap:10px;color:var(--muted);font-size:14px}
+#empty-space p{margin:0 0 8px;text-align:center}
+#empty-space button{display:flex;justify-content:space-between;padding:10px 14px;background:var(--surface);color:var(--text);border:0;border-radius:6px}
+#empty-space button:hover{background:var(--hover)}
+
+/* Насыщенные цвета для светлого фона. Песочная схема темнее других
+   светлых тем, её палитра сохраняет контраст и на этом фоне. */
+:is([data-theme=light],[data-theme=ivory],[data-theme=daylight],[data-theme=lavender],[data-theme=paper],[data-theme=mint],[data-theme=sand],[data-theme=noontime],[data-theme=cource]){
+ --syntax-heading:#8b00f2;--syntax-marker:#cb2700;--syntax-code:#007a1c;--syntax-link:#004bff;--syntax-em:#cc005b;--syntax-quote:#006b98;--syntax-comment:#345b9e;
+ --popup-tint:82%;
+}
+[data-theme=light]{--syntax-heading:#6639ba;--syntax-marker:#cf222e;--syntax-code:#0a3069;--syntax-link:#0969da;--syntax-em:#953800;--syntax-quote:#116329;--syntax-comment:#59636e}
+[data-theme=sand]{--syntax-heading:#6800bb;--syntax-marker:#881000;--syntax-code:#004e13;--syntax-link:#0031bc;--syntax-em:#920035;--syntax-quote:#004762;--syntax-comment:#233c6d}
+
+/* Несохранённый текст всегда выделяется оранжевым поверх цвета Git. */
+:root{--git-modified:#78c7ff;--git-added:#74d995;--git-untracked:#ff8686;--git-ignored:#d4bf62;--git-deleted:#a0a9b5;--git-removed-line:#ff7883}
+:is([data-theme=light],[data-theme=ivory],[data-theme=daylight],[data-theme=lavender],[data-theme=paper],[data-theme=mint],[data-theme=sand],[data-theme=noontime],[data-theme=cource]){
+ --git-modified:#086eaa;--git-added:#16703a;--git-untracked:#b51224;--git-ignored:#9c7500;--git-deleted:#636972;--git-removed-line:#bc1230;
+}
+/* Для средних по яркости фонов подбираем более контрастные оттенки. */
+[data-theme=sand]{--git-ignored:#715300;--git-untracked:#850014}
+[data-theme=gray]{--git-untracked:#ffb1b1}
+/* Локальная палитра имён в дереве. Вкладки, миникарта и Commit
+   продолжают использовать общие цвета схемы. */
+:is([data-theme=light],[data-theme=ivory],[data-theme=daylight],[data-theme=lavender],[data-theme=paper],[data-theme=mint],[data-theme=noontime],[data-theme=cource]) .workspace-tree{
+ --git-modified:#0054e8;--git-added:#007d0a;--git-ignored:#966f00;--unsaved-file:#c34200;
+}
+:is([data-theme=light],[data-theme=ivory],[data-theme=daylight],[data-theme=lavender],[data-theme=paper],[data-theme=mint],[data-theme=noontime],[data-theme=cource]) .workspace-tree .tree-file:is(.selected,:hover){
+ --git-modified:#0044cb;--git-added:#00680e;--git-ignored:#805f00;--unsaved-file:#b33a00;
+}
+[data-theme=sand] .workspace-tree{
+ --git-modified:#0037bc;--git-added:#005410;--git-ignored:#654b00;--unsaved-file:#932f00;
+}
+[data-theme=sand] .workspace-tree .tree-file:is(.selected,:hover){
+ --git-modified:#002b95;--git-added:#004409;--git-ignored:#503c00;--unsaved-file:#782400;
+}
+:is(.workspace-tree .tree-file,.tab [role=tab])[data-git-status=modified]{color:var(--git-modified)}
+:is(.workspace-tree .tree-file,.tab [role=tab])[data-git-status=added]{color:var(--git-added)}
+:is(.workspace-tree .tree-file,.tab [role=tab])[data-git-status=untracked]{color:var(--git-untracked)}
+:is(.workspace-tree .tree-file,.tab [role=tab])[data-git-status=ignored]{color:var(--git-ignored)}
+:is(.workspace-tree .tree-file,.tab [role=tab])[data-git-status=deleted]{color:var(--git-deleted);text-decoration:line-through}
+.workspace-tree .git-missing{cursor:default}
+:is(.workspace-tree .tree-file,.tab [role=tab]).unsaved{color:var(--unsaved-file);text-decoration:none}
+.workspace-list{position:relative}
+.workspace-list>details,.workspace-list>.tree-file{position:absolute;left:var(--indent);min-width:calc(100% - var(--indent));width:max-content;height:23px}
+.workspace-list>details>summary{white-space:nowrap}
+
+/* В тексте схемы помещаются по ширине страницы. Полный размер доступен по щелчку. */
+.mermaid-preview{
+ display:block;width:min(100%,calc(var(--diagram-width) * var(--preview-scale,.9)));max-width:100%;
+ padding:0;margin:1em auto;background:transparent;border:0;cursor:zoom-in;
+}
+.mermaid-preview img{display:block;width:100%;height:auto}
+.mermaid-error{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--git-removed-line);font:13px/1.45 monospace}
+dialog.mermaid-dialog{width:90vw;max-width:1440px;height:86vh;padding:12px;overflow:hidden}
+.mermaid-dialog[open]{display:flex;flex-direction:column;gap:8px}
+.mermaid-tools{display:flex;align-items:center;gap:5px}
+.mermaid-tools button:last-child{margin-left:auto}
+.mermaid-canvas{overflow:auto;flex:1;min-height:0;background:var(--preview);border-radius:5px;cursor:grab}
+.mermaid-canvas.diagram-panning{cursor:grabbing}
+.mermaid-canvas img{display:block;zoom:1;margin:auto;max-width:none;height:auto}
+#disk-warning:not([hidden]){flex:none;color:var(--text);background:color-mix(in srgb,#ed962b 30%,transparent);border-radius:5px;padding:2px 8px;cursor:pointer}
+
+/* Системные отступы кнопок сдвигают SVG за центр рамки. */
+.modes button,#autosave{padding:0}
+.autosave-tools{display:flex;padding-inline:9px;margin-right:8px;border-inline:1px solid var(--border)}
+#autosave{display:grid;place-items:center;width:30px;height:27px;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--text);color:light-dark(var(--text),#fff)}
+#autosave svg{width:20px;height:20px}
+#autosave:hover{background:var(--hover)}
+#autosave[aria-pressed=true]{border-color:var(--accent);background:var(--active)}
+nav .menu [data-command][aria-pressed]{position:relative;padding-right:32px}
+nav .menu [aria-pressed] kbd:empty{display:none}
+nav .menu [data-command][aria-pressed=true]::after,.workspace-context [aria-checked=true]::after{content:"✓";color:var(--accent);font-weight:600}
+nav .menu [data-command][aria-pressed=true]::after{position:absolute;right:10px;top:50%;transform:translateY(-50%)}
+.workspace-context [aria-checked=true]::after{float:right;padding-left:14px}
+#system-log .git-tool-tabs b{margin-right:auto}
+#system-log .console-lines{white-space:pre-wrap;overflow-wrap:anywhere;padding-right:14px}
+.terminal-toolbar .terminal-add,.terminal-toolbar .terminal-hide{font-size:19px;line-height:1.35;padding:0 6px}
+.terminal-toolbar .terminal-split{display:grid;place-items:center;flex:0 0 26px;padding:0}
+.terminal-split svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1;stroke-linejoin:round}

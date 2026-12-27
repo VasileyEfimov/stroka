@@ -1,0 +1,117 @@
+.git-bar .git-icon[aria-expanded=true]{background:var(--active);color:var(--accent)}
+.git-bar .git-abort{color:var(--git-removed-line)}
+.git-bar .git-abort svg{stroke-width:2.4}
+.git-tool-window{
+ --lane-0:#9171ce;--lane-1:#28a890;--lane-2:#d48241;--lane-3:#408fdc;--lane-4:#c96093;--lane-5:#71a53d;
+ display:flex;flex-direction:column;flex:none;min-height:min(160px,35vh);max-height:72%;min-width:0;
+ background:var(--surface);font-size:13px;color:var(--text);container-type:inline-size
+}
+.git-tool-window [hidden],.git-tool-window[hidden]{display:none}
+.git-height,.log-detail-grip{position:relative;cursor:row-resize;touch-action:none;flex:none;height:5px}
+.git-height::after,.log-detail-grip::after{content:'';position:absolute;inset:1px 0 2px;background:var(--border)}
+.git-height:is(:hover,:focus-visible)::after,.log-detail-grip:hover::after{background:var(--accent)}
+.git-tool-window button{border:0;border-radius:4px;padding:3px 6px;background:transparent;white-space:nowrap;line-height:1.35}
+.git-tool-window button:enabled:hover,.log-entry:hover{background:var(--hover)}
+.git-tool-window svg:not(.log-graph){width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.git-tool-tabs,.git-tool-tabs [role=tablist],.log-filters,.log-detail-tools,.log-search,.log-options,.log-entry,.log-ref,.log-file,.log-tags{display:flex;align-items:center}
+.git-tool-tabs{flex:none;padding:0 6px 0 12px;gap:14px;background:var(--toolbar);border-bottom:1px solid var(--border)}
+.git-tool-tabs b{font-weight:600}
+.git-tool-tabs button[role=tab]{padding:6px 11px 5px;border-bottom:3px solid transparent;border-radius:4px 4px 0 0;color:var(--muted)}
+.git-tool-tabs button[aria-selected=true]{border-bottom-color:var(--accent);color:var(--text);background:var(--active)}
+.git-tool-tabs .log-hide{font-size:19px;padding:0 6px}
+.log-repo,.log-subject,.log-tags,.log-who,.log-entry time,.log-ref span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log-repo{font-size:12px;color:var(--muted);margin-right:auto}
+.log-grid{
+ --ref-size:clamp(min(150px,21%),var(--refs-width,23%),36%);
+ --detail-size:clamp(min(188px,25%),var(--detail-width,27%),min(45%,calc(100% - var(--ref-size) - min(34%,310px) - 16px)));
+ display:grid;flex:1;min-height:0;grid-template-rows:minmax(0,1fr);
+ grid-template-columns:var(--ref-size) 8px minmax(0,1fr) 8px var(--detail-size);
+}
+.log-refs,.log-center,.log-detail{display:flex;flex-direction:column;min-width:0;min-height:0}
+.log-refs{padding:4px 0 0 5px}
+.log-center{position:relative;container-type:inline-size}
+.log-search,.log-options input,.log-options select{min-width:0;max-width:100%;height:26px;border-radius:4px;border:1px solid var(--border);background:var(--editor);color:var(--text);font:inherit}
+.log-search{flex:none;padding:0 3px 0 7px;gap:4px;color:var(--muted)}
+.log-search:focus-within{border-color:var(--accent)}
+.log-search input{flex:1;width:0;min-width:0;padding:0;color:var(--text);font:inherit;background:transparent;border:0;outline:none}
+.log-filters,.log-detail-tools{flex:none;height:34px;gap:2px;color:var(--muted)}
+.log-filters{overflow-x:auto;scrollbar-width:thin}
+.log-filters .log-search{flex:1 0 142px;max-width:335px}
+.log-filters button{padding:3px 4px;font-size:12px}
+.log-filters .log-icon{margin-left:auto}
+.log-filters .log-search button{padding:2px 3px}
+.log-filters .applied,.log-filters button[aria-pressed=true]{color:var(--accent);background:var(--active)}
+.log-options{position:absolute;top:34px;right:4px;z-index:3;gap:6px;max-width:calc(100% - 8px);padding:10px;flex-wrap:wrap;border-radius:6px;background:var(--toolbar);box-shadow:0 6px 20px #0004}
+.log-options label{display:grid;min-width:0;flex:1;gap:4px;font-size:12px;color:var(--muted)}
+.log-options input,.log-options select{width:205px;padding:0 5px}
+.log-options button{align-self:flex-end;background:var(--active)}
+.log-branches,.log-list,.log-files,.log-message,.git-console{min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain}
+.log-branches{padding:5px 0 12px}
+.git-tool-window summary{background:transparent;font:inherit;white-space:nowrap;padding:3px 2px}
+.git-tool-window summary:hover{background:var(--hover)}
+.git-tool-window summary::before{content:'›';display:inline-block;width:14px;text-align:center;margin-right:3px;color:var(--muted)}
+.git-tool-window details[open]>summary::before{transform:rotate(90deg)}
+.git-tool-window summary svg{margin-right:5px}
+.log-group>:not(summary),.log-folder>:not(summary){margin-left:17px}
+.git-tool-window .log-ref{width:100%;gap:7px;padding:4px 8px;text-align:left}
+.git-tool-window .log-group .log-ref{width:calc(100% - 17px)}
+.log-ref.tip svg{color:#d39b27}
+.log-ref.chosen{background:var(--active);color:var(--accent)}
+.log-ref .ahead{color:var(--git-added)}
+.log-ref .behind{color:var(--git-modified)}
+.log-list{flex:1;position:relative;background:color-mix(in srgb,var(--editor) 40%,var(--surface))}
+.log-rows{position:relative}
+.log-entry{position:absolute;left:2px;right:3px;height:24px;padding-right:7px;gap:7px;border-radius:4px;cursor:pointer;overflow:hidden}
+.log-entry[aria-selected=true]{background:#3166bc;color:white;--muted:#e5f1fc}
+.log-graph{flex:none}
+.log-subject{flex:1;min-width:0}
+.log-tags{gap:3px;margin-right:5px;max-width:22%;font-size:12px}
+.log-tags svg{color:var(--git-added)}
+.log-tags[data-kind=remotes] svg{color:var(--lane-0)}
+.log-tags[data-kind=tags] svg{color:#d39b27}
+.log-entry[aria-selected=true] .log-tags svg{color:inherit}
+.log-entry[aria-selected=true] .log-graph{--lane-0:#e2c6ff;--lane-1:#91f0d7}
+.log-who,.log-entry time{font-size:12px;flex:none;color:var(--muted)}
+.log-who{width:min(17%,120px)}
+.log-entry time{width:110px;text-align:right}
+.log-more{width:100%;color:var(--accent)}
+.log-hint{margin:8px;color:var(--muted);overflow-wrap:anywhere}
+.log-detail{padding:0 5px 0 0}
+.log-detail-tools span{margin-right:auto}
+.log-detail-tools button{font-size:16px;padding:0 5px}
+.log-files{flex:1}
+.log-file{gap:4px;min-height:22px}
+.log-file b{font-size:10px}
+.log-file[data-kind=M],.log-file[data-kind=R]{color:var(--git-modified)}
+.log-file[data-kind=A],.log-file[data-kind=C]{color:var(--git-added)}
+.log-file[data-kind=D]{color:var(--git-removed-line)}
+.git-tool-window .log-file-icon svg{stroke:none;width:14px;height:14px}
+.log-count{font-size:12px;color:var(--muted)}
+.log-message{height:var(--commit-info,34%);padding:6px 9px;user-select:text;overflow-wrap:anywhere}
+.log-message strong{font:600 13px/1.45 ui-monospace,monospace;white-space:pre-wrap}
+.log-author,.log-contains{font-size:12px;margin-top:8px;color:var(--muted)}
+.log-hash{color:var(--accent);user-select:all}
+.git-dialog.git-log-patch:not(.git-sized){width:min(1260px,91vw);height:78vh}
+.git-log-patch .git-preview{flex:1}
+.git-log-patch .git-resize-body>button{align-self:flex-end}
+.git-console{flex:1;display:flex;position:relative;background:var(--editor)}
+.console-lines{flex:1;overflow:auto;padding:5px 100px 20px 14px;white-space:pre;user-select:text;font:13px/1.55 ui-monospace,monospace}
+.console-time,.console-notice{color:var(--muted)}
+.console-dir{color:var(--accent)}
+.console-error{color:var(--git-removed-line)}
+.console-controls{position:absolute;top:3px;right:12px;background:var(--surface);border-radius:4px;color:var(--muted)}
+@container (max-width:560px){
+ .log-filters{height:auto;min-height:34px;flex-wrap:wrap;padding:4px 0}
+ .log-filters .log-search{flex:1 0 100%;max-width:none}
+ .log-options{top:55px}
+ .log-entry time{width:85px}
+ .log-refs,.log-center,.log-detail{font-size:12px}
+}
+@container (max-width:385px){
+ .log-entry time{display:none}
+ .log-who{width:18%}
+ .log-filters button{font-size:11px;padding:3px}
+}
+@container (max-width:265px){
+ .log-who,.log-tags,.log-detail-tools>span{display:none}
+}

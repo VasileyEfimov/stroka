@@ -1,0 +1,31 @@
+@startuml
+participant "Редактор\nСтудия" as UI #palegreen
+participant "Сервис печати\nprint-api" as API #lightblue
+participant "Принтер" as Output #red
+autonumber
+== предпросмотр страницы ==
+note right of Output
+Проверяем формат бумаги.
+end note
+UI -> API: /steps
+API -> Output: Проверка страницы 1
+Output -> UI: Проверка страницы 2
+UI -> API: Проверка страницы 3
+API -> Output: Проверка страницы 4
+Output -> UI: Проверка страницы 5
+UI -> API: Проверка страницы 6
+API -> Output: Проверка страницы 7
+Output -> UI: Проверка страницы 8
+UI -> API: Проверка страницы 9
+API -> Output: Проверка страницы 10
+Output -> UI: Проверка страницы 11
+UI -> API: Проверка страницы 12
+API -> Output: Проверка страницы 13
+Output -> UI: Проверка страницы 14
+UI -> API: Проверка страницы 15
+API -> Output: Проверка страницы 16
+Output -> UI: Проверка страницы 17
+UI -> API: Проверка страницы 18
+API -> Output: Проверка страницы 19
+Output -> UI: Проверка страницы 20
+@enduml

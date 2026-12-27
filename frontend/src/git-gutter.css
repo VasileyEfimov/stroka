@@ -1,0 +1,84 @@
+/* В обоих редакторах поля автора и номера лежат вне текста и выделения. */
+/* Одинаковая ширина в обоих видах. Слева 22 px под Rollback,
+   справа 8 px до края и 1 px под границу. Цифры масштабируются со шрифтом. */
+.editor-pane{--author-width:0px;--gutter-width:calc(var(--line-digits,1ch) + 31px);container-type:inline-size}
+.editor-pane.has-authors{--author-width:154px}
+@supports(width:1cqw){
+ .editor-pane.has-authors{--author-width:clamp(0px,100cqw - 118px,154px)}
+}
+.text-editor .se-gutter{
+ width:calc(var(--gutter-width) + var(--author-width));color:var(--muted);
+ font:var(--editor-font-size,13.5px)/var(--se-row) ui-monospace,"DejaVu Sans Mono",monospace;
+}
+.text-editor .se-gutter>div{background:var(--editor);border-right:1px solid var(--border)}
+.text-editor .se-row{padding-left:calc(var(--gutter-width) + var(--author-width) + 14px)}
+:is(.se-gutter,#line-number-content)>[data-line]{display:flex;cursor:default}
+.git-number{
+ flex:1;min-width:0;padding-right:8px;text-align:right;
+ font-size:calc(1em - 1pt);color:color-mix(in srgb,var(--muted) 93%,var(--editor));
+}
+/* У песочной схемы меньше запас контраста между цифрами и фоном. */
+[data-theme=sand] .git-number{color:color-mix(in srgb,var(--muted) 97%,var(--editor))}
+[data-line][data-git-status]>.git-number{
+ display:flex;justify-content:flex-end;
+ font-weight:700;text-shadow:0 0 4px currentColor;
+}
+.git-revert-slot{flex:1 0 20px;font-size:var(--editor-font-size,13.5px)}
+.git-revert-slot .git-revert{
+ display:flex;align-items:center;justify-content:center;cursor:pointer;
+ width:18px;height:min(100%,1.8em);padding:0;margin:0 2px 0 auto;
+ font:inherit;color:inherit;background:transparent;border:0;border-radius:3px;
+}
+.git-revert-slot .git-revert:hover{background:var(--hover);color:var(--text)}
+.git-revert svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+[data-line][data-git-status=modified]>.git-number{color:var(--git-modified);background-color:rgba(90,180,255,.09)}
+[data-line][data-git-status=added]>.git-number{color:var(--git-added);background-color:rgba(74,204,120,.09)}
+[data-line][data-git-status=deleted]>.git-number{color:var(--git-removed-line);background-color:rgba(243,86,90,.09);text-decoration:line-through}
+.git-author{
+ display:flex;flex:none;width:var(--author-width,154px);overflow:hidden;
+ white-space:nowrap;gap:8px;align-items:flex-start;text-align:left;
+ font-family:system-ui,sans-serif;font-size:clamp(9px,.9em,12px);font-variant-numeric:tabular-nums;
+ color:var(--muted);background:var(--preview);
+}
+.git-author span{overflow:hidden;text-overflow:ellipsis}
+.git-author span:first-child{margin-left:7px;flex-shrink:0}
+.git-author span:last-child{padding-right:5px}
+.git-author[data-tone="0"]{background:#b3975c32}
+.git-author[data-tone="1"]{background:#64ba8c30}
+.git-author[data-tone="2"]{background:#c17d8430}
+.git-author[data-tone="3"]{background:#7f9dda30}
+.git-author[data-tone="4"]{background:#aa80bd30}
+.git-original.settings-panel{
+ position:fixed;z-index:90;pointer-events:none;padding:9px;overflow:hidden;
+ font:12px/1.72 ui-monospace,"DejaVu Sans Mono",monospace;
+}
+.git-original-line{display:flex;white-space:pre;tab-size:4;min-height:1.72em;--line-color:var(--git-modified)}
+.git-original-line[data-kind=deleted]{background:rgba(238,65,75,.22);--line-color:var(--git-removed-line)}
+.git-original-more{padding-left:5ch;background:rgba(238,65,75,.09);color:var(--git-removed-line);font-weight:600}
+.git-original-line[data-kind=added]{background:rgba(53,188,104,.23);--line-color:var(--git-added)}
+.git-original-line[data-kind=modified]{background:rgba(70,151,248,.09)}
+.git-original-line.previous{box-shadow:inset 3px 0 var(--line-color)}
+.git-original-line[data-kind] .git-author{background:transparent}
+.git-fragment{border-radius:2px}
+.git-fragment.modified{background:rgba(45,133,250,.43)}
+.git-fragment.added{background:rgba(40,188,97,.36)}
+.git-fragment.deleted{background:rgba(148,151,160,.38);text-decoration:line-through}
+.git-original-line>span:not(.git-author){color:var(--muted);min-width:5ch;padding:0 9px;text-align:right}
+.git-original-line code{padding:0 10px;overflow:hidden;text-overflow:ellipsis;font:inherit;border-left:1px solid var(--border)}
+.change-rail{flex:0 0 9px;position:relative;overflow:hidden;background:transparent;user-select:none}
+.change-rail[hidden],main[data-mode=preview]~.change-rail{display:none}
+.change-rail>span{position:absolute;left:1px;right:1px;cursor:pointer;border-radius:1px;opacity:.85}
+.change-rail>span:hover{opacity:1}
+.change-rail>[data-kind=modified]{background:var(--git-modified)}
+.change-rail>[data-kind=added]{background:var(--git-added)}
+.change-rail>[data-kind=untracked]{background:var(--git-untracked)}
+.change-rail>[data-kind=deleted]{background:var(--git-removed-line)}
+.workspace-tree-pane>.change-rail>[data-kind=deleted]{background:var(--git-deleted)}
+.change-rail>[data-kind=ignored]{background:var(--git-ignored)}
+.change-rail>[data-kind=unsaved]{background:var(--unsaved-file)}
+.git-dialog .git-history{height:min(62vh,720px);--git-left:36%}
+.git-history :is(.git-preview,.git-files){max-height:none;min-height:0}
+.git-history .git-revision{display:flex;flex-direction:column;text-align:left;width:100%;padding:8px;gap:4px}
+.git-history .git-revision.selected{background:var(--active)}
+.git-revision small{color:var(--muted)}
+.git-history-close{align-self:flex-end}

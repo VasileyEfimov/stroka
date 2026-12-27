@@ -1,0 +1,83 @@
+@startuml
+class Document {
+  +id: String
+  +type: DocumentType
+  +status: Status
+  +metadata: Map<String, String>
+  +validate(profile: ValidationProfile): ValidationResult
+  +addMetadata(key: String, value: String)
+}
+
+enum DocumentType {
+  INVOICE
+  CONTRACT
+  REPORT
+  CREDIT_APPLICATION
+}
+
+enum Status {
+  DRAFT
+  VALIDATING
+  VALID
+  INVALID
+  REJECTED
+}
+
+class ValidationRule {
+  +name: String
+  +ruleType: RuleType
+  +priority: int
+  +isAsync: boolean
+  +check(doc: Document): ValidationResult
+}
+
+enum RuleType {
+  FORMAT
+  BUSINESS_LOGIC
+  CROSS_DOCUMENT
+  EXTERNAL_CALL
+}
+
+class ValidationProfile {
+  +name: String
+  +rules: List<ValidationRule>
+  +enabled: boolean
+  +getApplicableRules(doc: Document): List<ValidationRule>
+}
+
+class ValidatorEngine {
+  +profiles: Map<String, ValidationProfile>
+  +asyncExecutor: ExecutorService
+  +validate(doc: Document, profileName: String): ValidationResult
+  +registerProfile(profile: ValidationProfile)
+  -executeSyncRules(rules: List<ValidationRule>, doc: Document): List<ValidationResult>
+  -executeAsyncRules(rules: List<ValidationRule>, doc: Document): Future<ValidationResult>
+}
+
+class ValidationResult {
+  +isValid: boolean
+  +errors: List<ValidationError>
+  +warnings: List<String>
+  +executionTimeMs: long
+}
+
+class ValidationError {
+  +field: String
+  +message: String
+  +code: String
+  +severity: Severity
+}
+
+enum Severity {
+  INFO
+  WARNING
+  ERROR
+  CRITICAL
+}
+
+Document *-- ValidatorEngine : использует для валидации
+ValidatorEngine o-- ValidationProfile : управляет профилями
+ValidationProfile *-- ValidationRule : содержит правила
+ValidationRule --> ValidationResult : возвращает результат
+Document --> ValidationResult : получает результат проверки
+@enduml

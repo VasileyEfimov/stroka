@@ -1,0 +1,14 @@
+@startuml
+left to right direction
+actor "Музыкант" as Artist
+actor "Зритель" as Guest
+
+rectangle {
+    usecase "Объявить концерт" as Plan
+    usecase "Выбрать место" as Ticket
+}
+
+Artist --> Plan
+Guest --> Ticket
+@enduml
+@enduml

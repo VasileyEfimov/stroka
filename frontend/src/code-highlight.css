@@ -1,0 +1,9 @@
+/* Палитра токенов общая для виртуального редактора, резервного вида и миникарты.
+   Геометрию строк и шрифт задаёт только сам редактор. */
+:is(.se-row,#highlight-content,#minimap-content,.git-original-line,.git-preview,.agent-answer pre) :is(.tok-propertyName,.tok-typeName,.tok-labelName,.tok-link,.tok-variableName.tok-definition){color:var(--syntax-link)}
+:is(.se-row,#highlight-content,#minimap-content,.git-original-line,.git-preview,.agent-answer pre) :is(.tok-keyword,.tok-meta,.tok-className,.tok-heading,.tok-macroName){color:var(--syntax-heading)}
+:is(.se-row,#highlight-content,#minimap-content,.git-original-line,.git-preview,.agent-answer pre) :is(.tok-number,.tok-bool,.tok-atom,.tok-literal,.tok-deleted){color:var(--syntax-marker)}
+:is(.se-row,#highlight-content,#minimap-content,.git-original-line,.git-preview,.agent-answer pre) :is(.tok-string,.tok-string2,.tok-url,.tok-inserted){color:var(--syntax-code)}
+:is(.se-row,#highlight-content,#minimap-content,.git-original-line,.git-preview,.agent-answer pre) :is(.tok-namespace,.tok-variableName2){color:var(--syntax-em)}
+:is(.se-row,#highlight-content,#minimap-content,.git-original-line,.git-preview,.agent-answer pre) :is(.tok-operator,.tok-punctuation){color:var(--syntax-quote)}
+:is(.se-row,#highlight-content,#minimap-content,.git-original-line,.git-preview,.agent-answer pre) .tok-comment{color:var(--syntax-comment,var(--muted))}

@@ -1,0 +1,40 @@
+@startuml
+title Жизненный цикл документа с таймаутами и историей
+
+state DocumentLifecycle {
+  [*] --> DRAFT : создание документа
+
+  DRAFT --> VALIDATING : запуск проверки по профилю
+  DRAFT --> ARCHIVED : архивирование черновика
+
+  VALIDATING --> VALID : все правила пройдены
+  VALIDATING --> INVALID : найдены ошибки
+  VALIDATING --> TIMEOUT : превышен лимит времени проверки
+
+  INVALID --> DRAFT : возврат на доработку
+  INVALID --> REJECTED : окончательное отклонение
+
+  TIMEOUT --> INVALID : автоматически в «невалидно»
+
+  VALID --> ARCHIVED : архивация после утверждения
+  VALID --> VALIDATING : повторная проверка (изменение данных)
+
+  REJECTED --> ARCHIVED : архив отклонённых
+  ARCHIVED --> [*] : конец жизненного цикла
+}
+
+note right of VALIDATING
+  Таймаут: 15 минут
+  Параллельные проверки: формат, бизнес-правила, внешние API
+end note
+
+note left of INVALID
+  Требуется исправление ошибок
+  и повторный запуск валидации
+end note
+
+note top of TIMEOUT
+  Автоматически переводит в INVALID
+  с ошибкой «Превышено время проверки»
+end note
+@enduml

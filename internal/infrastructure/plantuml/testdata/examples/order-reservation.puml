@@ -1,0 +1,41 @@
+@startuml
+title Проверка и резервирование заказа
+
+actor "Клиент" as Client
+participant "API Gateway" as Gateway
+database "База данных" as DB
+queue "Очередь задач" as Queue
+
+Client -> Gateway: Отправить заказ
+activate Gateway
+Gateway -> DB: Проверить пользователя
+activate DB
+DB --> Gateway: OK / Ошибка
+deactivate DB
+
+alt Заказ невалиден
+  Gateway --> Client: Ошибка валидации
+else Заказ валиден
+  Gateway -> Queue: Поставить в очередь на проверку остатков
+  activate Queue
+  Queue -> DB: Проверить остатки товаров
+  activate DB
+  DB --> Queue: Остатки есть / нет
+  deactivate DB
+
+  alt Остатков нет
+    Queue --> Gateway: Недостаточно товара
+    Gateway --> Client: Ошибка: нет товара
+  else Остатки есть
+    Queue -> DB: Зарезервировать товар
+    activate DB
+    DB --> Queue: Резерв создан
+    deactivate DB
+    Queue --> Gateway: Резерв успешен
+    Gateway --> Client: Заказ принят, товар зарезервирован
+  end
+  deactivate Queue
+end
+deactivate Gateway
+
+@enduml

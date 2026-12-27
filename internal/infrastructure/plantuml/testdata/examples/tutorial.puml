@@ -1,0 +1,30 @@
+@startuml
+participant "Редактор" as A
+participant "Панель" as B
+participant "Меню" as C
+participant "Модуль" as D
+participant "Подсказки" as E
+group#gold Обучение
+A -> B: Шаг 1
+B -> C: Шаг 2
+C -> D: Шаг 3
+D -> E: Шаг 4
+E -> A: Шаг 5
+A -> B: Шаг 6
+B -> C: Шаг 7
+C -> D: Шаг 8
+D -> E: Шаг 9
+E -> A: Шаг 10
+A -> B: Шаг 11
+B -> C: Шаг 12
+A <-> B: Переход
+B <-> C: Справка
+C <-> D: Показать
+D -> E: Урок
+else Пропустить
+A -x B: Пропуск
+...переход к следующему шагу...
+else Отмена
+A -x A: Выход
+end
+@enduml

@@ -1,0 +1,97 @@
+@startuml
+skinparam linetype ortho
+
+entity "Users" as U {
+  *id : BIGINT <<PK>>
+  --
+  email : VARCHAR(255)
+  full_name : VARCHAR(200)
+  phone : VARCHAR(50)
+  role : VARCHAR(50)
+  is_active : BOOLEAN
+  created_at : TIMESTAMP
+}
+
+entity "Applications" as A {
+  *id : BIGINT <<PK>>
+  --
+  user_id : BIGINT <<FK>>
+  application_type : VARCHAR(50)
+  status : VARCHAR(50)
+  priority : INT
+  submitted_at : TIMESTAMP
+  due_at : TIMESTAMP
+  notes : TEXT
+}
+
+entity "ValidationProfiles" as VP {
+  *id : BIGINT <<PK>>
+  --
+  code : VARCHAR(100)
+  name : VARCHAR(200)
+  description : TEXT
+  is_active : BOOLEAN
+  version : INT
+}
+
+entity "ValidationRules" as VR {
+  *id : BIGINT <<PK>>
+  --
+  profile_id : BIGINT <<FK>>
+  rule_code : VARCHAR(100)
+  rule_type : VARCHAR(50)
+  severity : VARCHAR(50)
+  condition_expr : TEXT
+  error_message : VARCHAR(500)
+}
+
+entity "ApplicationValidations" as AV {
+  *id : BIGINT <<PK>>
+  --
+  application_id : BIGINT <<FK>>
+  validation_profile_id : BIGINT <<FK>>
+  started_at : TIMESTAMP
+  finished_at : TIMESTAMP
+  overall_status : VARCHAR(50)
+  total_errors : INT
+  total_warnings : INT
+}
+
+entity "ValidationErrors" as VE {
+  *id : BIGINT <<PK>>
+  --
+  application_validation_id : BIGINT <<FK>>
+  rule_id : BIGINT <<FK>>
+  field_name : VARCHAR(200)
+  error_code : VARCHAR(100)
+  message : VARCHAR(500)
+  severity : VARCHAR(50)
+  details : JSONB
+}
+
+entity "StatusHistory" as SH {
+  *id : BIGINT <<PK>>
+  --
+  application_id : BIGINT <<FK>>
+  old_status : VARCHAR(50)
+  new_status : VARCHAR(50)
+  changed_by : VARCHAR(100)
+  changed_at : TIMESTAMP
+  comment : TEXT
+}
+
+' Связи
+U ||--o{ A : "создаёт"
+A ||--o{ AV : "проходит проверки"
+VP ||--o{ VR : "содержит правила"
+AV ||--o{ VE : "имеет ошибки/предупреждения"
+A ||--o{ SH : "имеет историю статусов"
+
+' Внешние ключи
+A }|--|| U : "ссылается на пользователя"
+AV }|--|| A : "относится к заявке"
+AV }|--|| VP : "использует профиль валидации"
+VE }|--|| AV : "принадлежит проверке"
+VE }|--|| VR : "соответствует правилу"
+SH }|--|| A : "отслеживает заявку"
+@enduml

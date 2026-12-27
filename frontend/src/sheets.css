@@ -1,0 +1,39 @@
+/* Веб-меню в окне и всплывающая шпаргалка используют общие цвета темы. */
+nav.sheet-nav:not([hidden]){display:flex;flex:0 0 100%;align-items:center;gap:3px;min-width:0;border-bottom:1px solid var(--border);padding-bottom:3px}
+nav.sheet-nav{flex-wrap:wrap}
+nav.sheet-nav>details>summary{font-size:14px;padding:4px 8px;white-space:nowrap}
+.sheet-launchers[hidden]{display:none}
+.sheet-launchers{display:flex;margin-left:5px;gap:2px}
+.sheet-launch{background:none;border:0;border-radius:4px;padding:4px clamp(2px,calc(2vw - 11px),9px);display:grid;place-items:center;position:relative;cursor:pointer}
+.sheet-launch:hover,.sheet-launch:focus-visible{background:var(--hover)}
+.sheet-launch img,.sheet-head img{width:20px;height:20px}
+#command-sheet[open]{display:flex;flex-direction:column;position:fixed;inset:0 auto auto 0;margin:var(--sheet-top,5px) 8px auto auto;right:0;left:auto;width:min(710px,calc(100vw - 16px));max-width:none;max-height:min(78vh,calc(100vh - var(--sheet-top,5px) - 12px));padding:12px 12px 8px;overflow:hidden;font-size:13px}
+#command-sheet [hidden]{display:none}
+#command-sheet::backdrop{background:transparent}
+.sheet-head,.sheet-actions,.sheet-row{display:flex;align-items:center}
+.sheet-head{flex:none;padding:0 0 9px 5px;gap:4px}
+.sheet-head h2{flex:1;padding-left:4px}
+#command-sheet .sheet-icon{display:grid;place-items:center;background:transparent;color:var(--muted);padding:5px;margin:0;flex:none;width:29px;height:29px;cursor:pointer}
+#command-sheet .sheet-icon svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#command-sheet .sheet-icon[data-action=more] svg{stroke-width:3}
+#command-sheet .sheet-icon:enabled:is(:hover,:focus-visible){color:var(--text);background:var(--hover)}
+#command-sheet .sheet-icon[data-action=delete]:enabled:hover{color:var(--popup-danger)}
+#command-sheet .sheet-icon:disabled{opacity:.34;cursor:default}
+#command-sheet input[type=search]{width:100%;margin-bottom:5px;flex:none;padding:7px 10px}
+.sheet-list,.sheet-view{min-height:0;overflow:auto;overscroll-behavior:contain}
+.sheet-row{padding:10px 4px;gap:2px;border-bottom:1px solid var(--border)}
+.sheet-row:last-child{border:0}
+.sheet-body{min-width:0;flex:1;margin-right:8px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
+#command-sheet code{color:var(--text);display:block;font:13px/1.5 ui-monospace,"DejaVu Sans Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:3px;user-select:text}
+.sheet-body span,.sheet-message,.sheet-view p{font-size:12px;color:var(--muted)}
+.sheet-message:not(:empty){padding:6px;max-height:20vh;overflow:auto}
+.sheet-message.error{color:var(--popup-danger)}
+.sheet-actions{justify-content:flex-end;gap:6px;margin-top:8px}
+.sheet-view{padding:3px 4px}
+.sheet-view>button{display:block;width:100%;text-align:left}
+.sheet-view h3{margin:0 0 8px;font-size:13px}
+.sheet-view label{display:block;padding:4px}
+#command-sheet textarea{display:block;width:100%;margin-top:5px;resize:vertical;min-height:46px;max-height:17vh}
+#command-sheet label:first-child textarea{font-family:ui-monospace,"DejaVu Sans Mono",monospace}
+@media(max-width:670px){nav.sheet-nav{flex-wrap:wrap}
+nav.sheet-nav>details>summary{padding:4px;font-size:13px}.sheet-launch{padding:4px 5px}}

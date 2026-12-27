@@ -1,0 +1,23 @@
+@startuml
+package "Сервис валидации" {
+  component "API Gateway" as GW {
+    interface "REST API" as API
+  }
+  component "Validator Core" as Core
+  component "Rule Engine" as RE
+  component "Async Processor" as AP
+}
+
+component "База данных" as DB
+component "Очередь задач" as Q
+component "External KYC API" as KYC
+
+GW --> Core : передаёт заявку на валидацию
+Core --> RE : запрашивает правила для профиля
+RE --> DB : читает правила и профили
+Core --> Q : ставит задачу асинхронной проверки
+AP --> KYC : вызывает внешнюю проверку
+KYC --> AP : возвращает результат
+AP --> DB : сохраняет результаты асинхронных проверок
+Core --> DB : записывает финальный статус и ошибки
+@enduml

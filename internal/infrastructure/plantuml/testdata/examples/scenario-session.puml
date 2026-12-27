@@ -1,0 +1,25 @@
+@startuml
+title Проигрыватель аудио
+hide empty description
+[*] --> ACTIVE : загрузить
+state ACTIVE {
+    [*] --> CONTROLS
+    state CONTROLS {
+        [*] --> INTRO
+        INTRO --> PLAY : играть
+        PLAY --> PAUSE : пауза
+        PAUSE --> PLAY : продолжить
+        PLAY --> INTRO : перемотать
+    }
+}
+ACTIVE --> COMPLETE : конец записи
+ACTIVE --> STOP : закрыть
+ACTIVE --> SKIP : следующая запись
+ACTIVE --> ACTIVE : conflict(CAS fail)\nповторить команду
+COMPLETE --> [*]
+STOP --> [*]
+SKIP --> [*]
+note right of ACTIVE
+Сохраняем текущую позицию.
+end note
+@enduml

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "Stroka",
+  "info": {
+    "productName": "Stroka",
+    "companyName": "Efimov Vasily",
+    "productVersion": "1.0.0140",
+    "copyright": "© 2026 Efimov Vasily. All rights reserved."
+  },
+  "outputfilename": "stroka",
+  "frontend:install": "npm ci --include=optional",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto"
+}

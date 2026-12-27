@@ -1,0 +1,38 @@
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  height: 100vh;
+  background: #10151e;
+  color: #d3dfed;
+  font: 14px system-ui, sans-serif;
+}
+header, strong, nav, footer, form { display: flex; align-items: center }
+header { padding: 14px 18px; gap: 12px; flex-wrap: wrap }
+header span, footer { color: #92a3bb; font-size: 13px }
+strong { font-size: 18px; gap: 10px; letter-spacing: -.4px }
+form { margin-left: auto; gap: 10px }
+button, input {
+  font: inherit;
+  color: inherit;
+  border-radius: 6px;
+  padding: 6px 12px;
+  background: #202b3b;
+  border: none;
+}
+input { width: 7em; color-scheme: dark; font-variant-numeric: tabular-nums }
+button { cursor: pointer }
+form button { background: #85d4be; color: #0c2123; font-weight: 600 }
+button:hover { filter: brightness(1.15) }
+nav { overflow-x: auto; scrollbar-width: thin; gap: 2px; padding: 0 12px; border-bottom: 1px solid #2a3646 }
+nav button { padding: 11px 15px; flex-shrink: 0; color: #a7bbd3; border-radius: 7px 7px 0 0; background: #19212e }
+nav button[aria-pressed=true] { box-shadow: inset 0 2px #85d4be; color: #91e2c9; background: #253345 }
+footer { padding: 8px 18px; border-top: 1px solid #26303e; gap: 18px; flex-wrap: wrap; font-variant-numeric: tabular-nums }
+#mode { margin-left: auto }
+#format { color: #85d4be; font-weight: 600 }
+@media (max-width: 640px) {
+  header span, #mode { display: none }
+  header { gap: 6px; padding: 10px }
+  footer { gap: 10px; font-size: 12px }
+}

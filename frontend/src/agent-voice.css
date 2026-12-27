@@ -1,0 +1,21 @@
+#agents .agent-mic{
+ display:inline-flex;align-items:center;justify-content:center;flex:none;
+ height:26px;min-width:26px;margin-left:auto;padding:0 4px;color:var(--muted);
+ white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums;
+}
+#agents .agent-mic>svg{width:18px;height:18px}
+#agents .agent-mic:not([hidden])+.agent-send{margin-left:1px}
+#agents .agent-usage:not([hidden])+.agent-mic{margin-left:0}
+#agents .agent-mic:hover:enabled{color:var(--text)}
+#agents .agent-mic[data-state=recording],#agents .agent-mic[data-state=recording]:enabled:hover{
+ color:#ff5e65;color:color-mix(in srgb,#ff3645 75%,var(--text));font-weight:650;
+ background:#ff404b1f;padding-inline:7px;
+}
+#agents .agent-mic[data-state=ready]{color:var(--c);background:var(--active)}
+#agents .agent-voice-info{font-size:11.5px;line-height:1.35;color:var(--muted);padding:3px 4px 6px;overflow-wrap:anywhere}
+.agent-voice-wave{height:32px;margin:2px 4px 6px;color:var(--c)}
+.agent-voice-wave svg{
+ width:100%;height:100%;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;
+ -webkit-mask-image:linear-gradient(to right,#0003,#000 85%);
+ mask-image:linear-gradient(to right,#0003,#000 85%);
+}

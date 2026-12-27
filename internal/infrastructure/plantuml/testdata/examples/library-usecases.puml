@@ -1,0 +1,14 @@
+@startuml
+left to right direction
+actor "Читатель" as Reader
+
+rectangle {
+  usecase "Поиск по названию" as Search
+  usecase "Заказ печатной книги" as Request
+  usecase "Возврат книги в библиотеку" as Return
+}
+
+Reader --> Search
+Reader --> Request
+Reader --> Return
+@enduml

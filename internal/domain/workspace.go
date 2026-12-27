@@ -1,0 +1,44 @@
+package domain
+
+// WorkspaceEntry хранит путь и выбранный при подключении тип без снимка дерева.
+type WorkspaceEntry struct {
+	Root  string `json:"root"`
+	Plain bool   `json:"plain,omitempty"`
+}
+
+// Workspace описывает снимок диска; пути узлов относительны корню.
+type WorkspaceNode struct {
+	Path      string          `json:"path"`
+	Name      string          `json:"name"`
+	Directory bool            `json:"directory"`
+	Children  []WorkspaceNode `json:"children,omitempty"`
+	Expanded  bool            `json:"expanded,omitempty"`
+	Blocked   bool            `json:"blocked,omitempty"`
+	Warning   string          `json:"warning,omitempty"`
+}
+type Workspace struct {
+	Warning string          `json:"warning,omitempty"`
+	Root    string          `json:"root"`
+	Plain   bool            `json:"plain"`
+	Nodes   []WorkspaceNode `json:"nodes"`
+	Trash   []TrashEntry    `json:"trash"`
+}
+type TrashEntry struct {
+	ID       string `json:"id"`
+	Original string `json:"original"`
+	Size     int64  `json:"size,omitempty"`
+	Modified int64  `json:"modified,omitempty"`
+}
+
+// Digest отсутствует, когда совпадения посчитаны в открытой вкладке.
+type WorkspaceMatch struct {
+	Path   string `json:"path"`
+	Count  int    `json:"count"`
+	Offset int64  `json:"offset,omitempty"`
+	Line   int    `json:"line,omitempty"`
+	Digest string `json:"digest,omitempty"`
+}
+type WorkspaceSearchResult struct {
+	Files   []WorkspaceMatch `json:"files"`
+	Skipped int              `json:"skipped"`
+}

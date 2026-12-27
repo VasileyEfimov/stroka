@@ -1,0 +1,35 @@
+@startuml
+title Книги
+left to right direction
+actor Читатель as Reader
+package "Каталог" {
+[Поиск /v1] as API
+collections "Избранное" as Fav
+database "База" as Scylla
+[Книжная полка 1] as B1
+[Книжная полка 2] as B2
+[Книжная полка 3] as B3
+[Книжная полка 4] as B4
+[Книжная полка 5] as B5
+[Книжная полка 6] as B6
+[Книжная полка 7] as B7
+}
+Reader --> API: Поиск
+API --> Scylla: Запрос
+API --> Fav: Выбрать
+note right of Scylla
+Данные примера
+src/main/resources/config
+end note
+API --> B1
+API --> B2
+API --> B3
+API --> B4
+API --> B5
+API --> B6
+API --> B7
+B1 --> Scylla
+B2 --> Scylla
+B3 --> Scylla
+B4 --> Scylla
+@enduml

@@ -1,0 +1,65 @@
+@startuml
+title Расширенная проверка заказа: параллельная валидация, повторы, асинхронность
+
+actor "Клиент" as Client
+participant "API Gateway" as GW
+participant "Payment Service" as PS
+participant "Inventory Service" as IS
+database "Order DB" as DB
+queue "Notification Queue" as NQ
+
+Client -> GW: Создать заказ
+activate GW
+
+par
+  GW -> PS: Проверить платёж
+  activate PS
+  PS --> GW: Ожидание подтверждения
+  deactivate PS
+
+  GW -> IS: Проверить остатки
+  activate IS
+  IS --> GW: Остатки подтверждены
+  deactivate IS
+end
+
+alt Платёж не подтверждён вовремя
+  loop 3 раза
+    GW -> PS: Повторная проверка статуса
+    activate PS
+    PS --> GW: Статус: processing
+    deactivate PS
+  end
+  GW --> Client: Ошибка: платёж не подтверждён
+  deactivate GW
+else Платёж подтверждён
+  GW -> DB: Сохранить черновик заказа
+  activate DB
+  DB --> GW: ID заказа создан
+  deactivate DB
+
+  par
+    GW -> IS: Зарезервировать товар
+    activate IS
+    IS --> GW: Резерв успешен
+    deactivate IS
+
+    ref "Отправка в очередь уведомлений" as ref1
+      GW -> NQ: Поставить задачу уведомления
+      activate NQ
+      NQ --> GW: Задача принята
+      deactivate NQ
+    end ref
+  end
+
+  GW --> Client: Заказ принят, ID = {orderId}
+  deactivate GW
+end
+
+note right of ref1
+  Асинхронная отправка уведомлений:
+  - email клиенту
+  - SMS о резервировании
+  - внутренний алерт менеджеру
+end note
+@enduml

@@ -1,0 +1,18 @@
+#panel-shortcuts{min-height:0;overflow-y:auto;scrollbar-width:none}
+#panel-shortcuts button{flex-shrink:0}
+#client-tools{
+ display:flex;flex-direction:column;flex:none;min-height:min(230px,60vh);max-height:88%;min-width:0;
+ background:var(--surface);color:var(--text);border-top:1px solid var(--border)
+}
+#client-tools[hidden],.client-mount[hidden]{display:none}
+.client-caption{display:flex;align-items:center;gap:12px;padding:0 10px 4px;font-size:12px;border-bottom:1px solid var(--border)}
+.client-caption span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.client-caption button{border:0;background:transparent;font-size:17px;border-radius:4px;padding:0 6px}
+.client-caption button:hover{background:var(--hover)}
+.client-mount{flex:1;min-width:0;min-height:0}
+.client-mount:not(:has(.client-panel)){display:grid;place-items:center;font-size:14px;color:var(--muted)}
+.client-caption .client-send-terminal{font-size:12px;padding:3px 8px}
+dialog.client-context-dialog{width:min(720px,92vw);max-height:90vh;overflow:auto}
+.client-context-dialog p,.client-context-dialog label{display:block;font-size:13px;margin:10px 0}
+.client-context-dialog textarea{display:block;width:100%;height:min(40vh,360px);font:13px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}
+.client-context-dialog input{accent-color:var(--accent)}

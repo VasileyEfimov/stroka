@@ -1,0 +1,137 @@
+/* Панель использует цвета текущей схемы и сохраняет порядок команд на узком окне. */
+footer{align-items:center;flex-wrap:wrap;row-gap:3px;flex-shrink:0}
+footer .document-info{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin-left:auto;max-width:100%;min-width:0;white-space:nowrap}
+footer .text-zoom-tools:not([hidden]),footer #document-encoding:not([hidden]){white-space:pre}
+footer #status{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+footer #status:not(:empty)+#document-format:not(:empty)::before{content:" · ";white-space:pre}
+.git-bar,.git-toggle,.git-icon,.git-line,.git-quick .git-row{display:flex;align-items:center}
+.git-bar{flex:1 1 270px;gap:2px;min-width:min(270px,100%);max-width:100%;font-size:12px}
+.git-bar[hidden],.git-dialog [hidden]{display:none}
+.git-bar svg,.git-dialog svg{flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.git-bar button,.git-dialog .git-icon{background:transparent;color:inherit;margin:0;padding:2px 4px;line-height:1.2;border:0;border-radius:4px}
+.git-bar button:hover,.git-dialog .git-icon:hover{background:var(--hover);color:var(--text)}
+.git-bar .git-icon{position:relative;flex:none;justify-content:center}
+.git-bar .git-toggle{min-width:0;gap:4px}
+.git-toggle svg+span,.git-name,.git-detail,.git-filename{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.git-toggle .git-repo{flex-shrink:2}
+.git-toggle .git-branch{color:var(--text)}
+.git-toggle svg:nth-child(3){margin-left:5px}
+
+.git-dialog{
+ position:fixed;inset:clamp(14px,5vh,52px) 0 auto;margin:0 auto;
+ width:min(820px,86vw);max-width:calc(100vw - 28px);max-height:88vh;
+}
+.git-dialog[open]{display:flex;flex-direction:column;gap:12px}
+.git-dialog input:not([type=checkbox]),.git-dialog select,.git-dialog textarea{width:100%}
+.git-dialog .git-message{height:92px;flex-shrink:0;resize:vertical;min-height:60px}
+.git-dialog .git-field{display:flex;flex-direction:column;gap:5px}
+.git-check,.git-dir,.git-actions{display:flex;align-items:center;gap:8px}
+.git-dialog input[type=checkbox]{accent-color:var(--accent)}
+.git-actions{justify-content:flex-end;flex-wrap:wrap}
+.git-hint,.git-path,.git-error,.git-progress{white-space:pre-wrap;overflow-wrap:anywhere;flex:none}
+.git-hint,.git-progress{font-size:13px;color:var(--muted)}
+.git-error{color:var(--popup-danger);max-height:28vh;overflow:auto}
+.git-dialog[aria-busy=true]>*:not(.git-progress){opacity:.6;pointer-events:none}
+.git-progress{position:sticky;bottom:0;padding:8px;background:var(--surface)}
+.git-grid{
+ --git-left:35%;--grip:8px;
+ --min-list:min(180px,35%);--min-code:min(260px,48%);
+ display:grid;height:clamp(140px,34vh,380px);flex:none;
+ grid-template-columns:clamp(var(--min-list),var(--git-left),calc(100% - var(--grip) - var(--min-code))) var(--grip) minmax(0,1fr);
+}
+.git-splitter{cursor:col-resize;touch-action:none;user-select:none;position:relative}
+.git-splitter::after{content:"";position:absolute;inset:0 3px;border-radius:2px;background:var(--border)}
+.git-splitter:is(:hover,:active)::after{background:var(--accent)}
+.git-files,.git-preview{overflow:auto;background:var(--editor);border-radius:4px;max-height:38vh;margin:0;padding:8px;min-width:0}
+.git-preview{font:12px/1.5 ui-monospace,monospace;white-space:pre;tab-size:4;flex:none}
+.git-file{display:flex;align-items:center;gap:5px;border-radius:3px}
+.git-file code{white-space:pre;color:var(--accent);font-size:12px}
+.git-file .git-filename{flex:1;text-align:left;padding:6px 2px}
+.git-file.selected{background:var(--active)}
+.git-untracked>summary{cursor:pointer;padding:7px 3px;border-radius:3px;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.git-untracked>summary:hover{background:var(--hover)}
+.git-untracked>summary::before{content:'▸';display:inline-block;width:14px;color:var(--muted)}
+.git-untracked[open]>summary::before{content:'▾'}
+.git-ignored .git-hint{margin:8px 3px 4px}
+.git-file[data-git-status=modified]{color:var(--git-modified)}
+.git-file[data-git-status=added]{color:var(--git-added)}
+.git-file[data-git-status=untracked]{color:var(--git-untracked)}
+.git-file[data-git-status=deleted]{color:var(--git-deleted)}
+.git-file[data-git-status=deleted] .git-filename{text-decoration:line-through}
+.git-file[data-git-status=ignored]{color:var(--git-ignored)}
+.git-conflict-note,.git-file[data-git-status=conflict]{color:var(--git-removed-line)}
+.git-file[data-git-status] .git-filename{color:inherit;min-width:0;overflow-wrap:anywhere}
+.git-badge{position:relative;flex:0 0 76px;text-align:center;padding:2px 4px;font:600 11px/1.45 system-ui,sans-serif}
+.git-badge::before{content:"";position:absolute;inset:0;border-radius:4px;background:currentColor;opacity:.13}
+
+/* Общие края Commit и истории файла. Список и разница
+   прокручиваются независимо, края доступны даже в низком окне. */
+.git-dialog.git-resizable{width:min(960px,90vw);overflow:hidden}
+.git-resize-body{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;gap:inherit;overflow:auto;padding:2px}
+.git-resize-body .git-grid{flex:1 1 auto;min-height:128px;grid-template-rows:minmax(0,1fr)}
+.git-resize-body .git-grid:not(.git-history){--git-left:40%}
+.git-resize-body :is(.git-files,.git-preview){max-height:none;min-height:0}
+.git-resize-body .git-message{max-height:45vh}
+.git-dialog.git-sized{
+ margin:0;width:var(--git-dialog-width);height:var(--git-dialog-height);
+ max-width:calc(var(--ide-width,100vw) - 16px);max-height:calc(var(--ide-height,100vh) - 16px);
+ inset:clamp(8px,var(--git-dialog-y),var(--ide-height,100vh) - var(--git-dialog-height) - 8px) auto auto
+       clamp(8px,var(--git-dialog-x),var(--ide-width,100vw) - var(--git-dialog-width) - 8px);
+}
+.git-resize{position:absolute;touch-action:none;user-select:none}
+.git-resize[data-side=n],.git-resize[data-side=s]{left:12px;right:12px;height:7px;cursor:ns-resize}
+.git-resize[data-side=e],.git-resize[data-side=w]{top:12px;bottom:12px;width:7px;cursor:ew-resize}
+.git-resize[data-side^=n]{top:0}
+.git-resize[data-side^=s]{bottom:0}
+.git-resize[data-side$=e]{right:0}
+.git-resize[data-side$=w]{left:0}
+.git-resize[data-side=nw],.git-resize[data-side=se]{width:12px;height:12px;cursor:nwse-resize}
+.git-resize[data-side=ne],.git-resize[data-side=sw]{width:12px;height:12px;cursor:nesw-resize}
+
+/* Поиск и команды закреплены, прокручивается только список ссылок Git. */
+.git-dialog.git-picker{width:min(780px,86vw);padding:9px;gap:6px;max-height:min(78vh,730px)}
+.git-picker #git-search{flex:none;padding:4px 8px;min-height:30px}
+.git-picker .git-quick,.git-picker .git-more{flex:none}
+.git-refs{min-height:40px;overflow:auto;overscroll-behavior:contain}
+.git-section{padding:3px 0;border-top:1px solid #8883}
+.git-item{display:flex;align-items:center;position:relative}
+.git-picker .git-row{width:100%;font-size:14px;padding:4px 10px;text-align:left;gap:6px;line-height:1.35}
+.git-picker .git-ref{min-width:0;padding-right:34px}
+.git-picker .git-row.selected,.git-picker .git-row:hover{background:var(--popup-selected);color:white;--muted:#e5f1fc;--accent:white}
+.git-picker .git-row[aria-current=true] svg{color:var(--accent)}
+.git-line{gap:6px}
+.git-detail{display:block;color:var(--muted);margin-top:3px;font-size:13px}
+.git-age,.git-section-title{color:var(--muted);font-size:12px;white-space:nowrap;flex:none}
+.git-section-title{margin-left:auto}
+.git-item .git-remove{position:absolute;right:4px;color:var(--muted);opacity:.45}
+.git-item:hover .git-remove,.git-remove:focus-visible{opacity:1}
+.git-item .git-remove:hover{color:var(--popup-danger)}
+.git-dialog .git-more{width:100%;color:var(--accent);background:var(--editor)}
+@media(max-width:850px){
+ footer{column-gap:8px;padding:4px 8px}
+ .git-dialog,.git-dialog.git-picker{width:94vw}
+}
+@media(max-height:500px){
+ .git-dialog.git-picker{max-height:90vh}
+ .git-dialog{padding:12px;gap:7px}
+}
+
+/* Синтаксис кода остаётся виден на фоне строк патча. Метаданные Git
+   и префиксы оформляем отдельно от токенов языка. */
+.git-dialog:not(.git-sized):has(.git-outgoing,.git-history,>pre.git-preview){width:min(1024px,90vw)}
+.git-patch-line{display:inline-block;vertical-align:top;min-width:100%;min-height:1.5em}
+.git-patch-line.file{color:var(--syntax-heading);font-weight:600}
+.git-patch-line.meta{color:var(--muted)}
+.git-patch-line.hunk{color:var(--git-modified);background:rgba(70,151,248,.12)}
+.git-patch-line.added{background:rgba(50,189,102,.14)}
+.git-patch-line.deleted{background:rgba(232,67,83,.15)}
+.git-patch-line.new-file,.git-patch-line.added .git-sign{color:var(--git-added)}
+.git-patch-line.old-file,.git-patch-line.deleted .git-sign{color:var(--git-removed-line)}
+.git-sign{font-weight:bold;padding-right:6px}
+.git-outgoing{min-height:118px;flex-shrink:1;grid-template-rows:minmax(0,1fr)}
+.git-outgoing:not(.with-patch){grid-template-columns:1fr}
+.git-outgoing:not(.with-patch) .git-splitter{display:none}
+.git-outgoing .git-preview{min-height:0}
+.git-dialog .git-outgoing-item{display:block;width:100%;padding:5px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:pre;font:inherit}
+.git-dialog .git-outgoing-item.selected{background:var(--active)}
+.git-outgoing-item .git-hash{color:var(--syntax-marker)}

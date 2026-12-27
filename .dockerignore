@@ -1,0 +1,12 @@
+.git
+.idea
+.codex
+frontend/node_modules
+frontend/dist
+frontend/wailsjs
+frontend/package.json.md5
+build/bin
+
+editor/node_modules
+editor/dist
+build/windows/

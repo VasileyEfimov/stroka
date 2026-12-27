@@ -1,0 +1,13 @@
+.tab.pinned [role=tab]{padding:0 7px;border-radius:2px 2px 0 0}
+.tab.pinned [role=tab]>svg{
+ width:15px;height:15px;vertical-align:-3px;margin-right:4px;
+ color:var(--accent);pointer-events:none;
+}
+.tab.pinned [role=tab]>span{pointer-events:none}
+.tab.pinned .unsaved span::before{content:'• '}
+.tab.pinned+.tab:not(.pinned){margin-left:4px}
+.tab .tab-caption{
+ min-width:0;width:154px;height:100%;padding:0 6px;border:0;border-radius:2px;
+ outline:1px solid var(--accent);outline-offset:-1px;
+ font:13px system-ui;color:var(--text);background:var(--editor);
+}

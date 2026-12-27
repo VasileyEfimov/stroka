@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stroka · Стенд редактора</title>
+  <link rel="stylesheet" href="./demo.css">
+</head>
+<body>
+  <header>
+    <strong><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="#85d4be"/><path d="M7 8h12M7 13h8M7 18h5" stroke="#122325" stroke-width="2.5" stroke-linecap="round"/></svg>Stroka</strong>
+    <span>Стенд редактора</span>
+    <form>
+      <label for="number">Строка</label>
+      <input id="number" type="number" min="1" value="230" required>
+      <button>Перейти</button>
+    </form>
+    <button id="end">В конец</button>
+  </header>
+  <nav aria-label="Тестовые документы"></nav>
+  <main></main>
+  <footer>
+    <span id="format"></span>
+    <span id="size"></span>
+    <span id="position"></span>
+    <span id="mode">Правки только в памяти</span>
+  </footer>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

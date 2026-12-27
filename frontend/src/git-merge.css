@@ -1,0 +1,51 @@
+/* Общие фон, кнопки, края и разделители остаются у всех окон Git. */
+.git-dialog.git-merge:not(.git-sized){width:min(1640px,94vw);height:86vh}
+.git-dialog.git-merge{gap:9px;padding:13px}
+.git-merge .git-resize-body{min-width:0}
+.merge-tools,.merge-file,.merge-confirm{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.merge-file select{flex:1;min-width:140px}
+.merge-file>span,.merge-status{font-size:12px;color:var(--muted)}
+.merge-tools button,.merge-actions button,.merge-confirm button{font-size:13px;padding:5px 9px}
+.merge-tools button[data-side]{background:var(--active)}
+.merge-tools button[data-side]:enabled:hover{background:var(--popup-selected);color:white}
+.merge-tools button[data-side=both]{margin-right:auto}
+.merge-confirm>span,.merge-status{margin-right:auto}
+.merge-status.git-conflict-note{color:var(--git-removed-line)}
+.git-dialog .merge-icon{padding:1px 5px;min-width:24px;font:600 16px/21px system-ui,sans-serif}
+.merge-grid{
+ --merge-left:33%;--merge-right:33%;--minimum:min(185px,24%);--mid:min(240px,30%);
+ --limit:calc(100% - 16px - var(--mid));--first:clamp(var(--minimum),var(--merge-left),var(--limit) - var(--minimum));
+ display:grid;flex:1 1 auto;min-height:180px;grid-template-rows:minmax(0,1fr);
+ grid-template-columns:var(--first) 8px minmax(0,1fr) 8px clamp(var(--minimum),var(--merge-right),var(--limit) - var(--first));
+}
+.merge-pane{min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;border-radius:5px;background:var(--editor)}
+.merge-title{flex:none;padding:6px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--toolbar);font-size:13px;font-weight:600}
+.merge-result .merge-title{background:var(--active)}
+.merge-body{flex:1;display:flex;position:relative;min-height:0;overflow:hidden;isolation:isolate}
+.merge-body pre,.git-merge .merge-body textarea{
+ border:none;outline:none;border-radius:0;margin:0;padding:8px 6px 29px;tab-size:4;white-space:pre;
+ font:13px/21px ui-monospace,monospace;letter-spacing:normal;color:var(--text);background:transparent;
+}
+.merge-body .merge-ruler{position:absolute;visibility:hidden;padding:0;pointer-events:none}
+.merge-body .merge-text{flex:1;resize:none;min-width:0;overflow:auto;overscroll-behavior:contain}
+.merge-body .merge-numbers{flex:none;color:var(--muted);font-size:11px;text-align:right;user-select:none;pointer-events:none}
+.merge-left .merge-body{padding-right:25px}
+.merge-right .merge-body{padding-left:25px}
+.merge-result .merge-body{padding-left:38px}
+.merge-body:focus-within{box-shadow:inset 0 0 0 1px var(--accent)}
+.merge-strip,.merge-marks{position:absolute;inset:0;pointer-events:none}
+.merge-strip{z-index:-1}
+.merge-band{position:absolute;inset-inline:0;box-shadow:inset 3px 0 var(--git-modified);background:rgba(60,147,252,.17)}
+.merge-band[data-kind=conflict]{background:rgba(240,62,81,.22);box-shadow:inset 3px 0 var(--git-removed-line)}
+.merge-band[data-kind=done]{background:rgba(53,184,102,.14);box-shadow:inset 3px 0 var(--git-added)}
+.merge-buttons{position:absolute;left:2px;display:flex;pointer-events:auto;color:var(--git-modified)}
+.merge-left .merge-buttons{left:auto;right:2px}
+.merge-buttons[data-kind=conflict]{color:var(--git-removed-line)}
+.git-dialog .merge-buttons .merge-icon{min-width:18px;padding:0 2px;color:inherit;background:var(--surface);font-size:16px}
+.git-dialog .merge-buttons .merge-icon:hover{background:var(--popup-selected);color:white}
+.merge-result .merge-buttons .merge-icon{font-size:13px}
+.git-merge .git-error{max-height:13vh}
+@media(max-width:950px){
+ .merge-tools button[data-side]{font-size:12px;padding:4px 5px}
+ .merge-body pre,.git-merge .merge-body textarea{padding-inline:3px;font-size:12px}
+}

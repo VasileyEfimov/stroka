@@ -1,0 +1,93 @@
+/* Общая поверхность для модальных окон, выпадающих панелей и контекстных меню. */
+dialog,.menu,.workspace-context,.settings-panel{
+ --popup-selected:#25759b;--popup-danger:var(--unsaved-file,#e77068);
+ --popup-blur:18px;
+ border:0;outline:none;border-radius:9px;box-shadow:0 12px 38px #0006;
+ color:var(--text);background:var(--surface);opacity:var(--popup-tint,93%);
+ -webkit-backdrop-filter:blur(var(--popup-blur));backdrop-filter:blur(var(--popup-blur));
+}
+@supports (background:color-mix(in srgb,black 90%,transparent)){
+ dialog,.menu,.workspace-context,.settings-panel{
+  background:color-mix(in srgb,var(--surface) var(--popup-tint,93%),transparent);opacity:1;
+ }
+}
+/* На белом фоне контур отделяет меню от документа даже при слабой тени. */
+[data-theme=light] :is(dialog,.menu,.workspace-context,.settings-panel){
+ --surface:#fff;--popup-selected:var(--accent);
+ box-shadow:0 0 0 1px #1f232825,0 8px 24px #1f23281f,0 2px 6px #1f23280a;
+}
+dialog{padding:16px;max-width:min(560px,92vw);max-height:88vh;overflow:auto;overflow-wrap:anywhere;font:14px/1.4 system-ui,sans-serif}
+dialog:not(.git-dialog,.mermaid-dialog){width:min(520px,88vw)}
+dialog:focus,dialog:focus-visible{outline:none}
+dialog::backdrop{background:#0001}
+dialog h2{margin:0;font:600 14px/1.4 system-ui,sans-serif}
+dialog p{margin:10px 0 14px}
+dialog p:first-child{margin-top:0}
+dialog button,.settings-panel button{
+ padding:6px 12px;background:transparent;color:var(--text);border:0;border-radius:4px;font:inherit;line-height:1.35;
+}
+dialog:not(.git-dialog) button{margin:2px}
+dialog button:hover,.settings-panel button:hover{background:var(--hover)}
+dialog :is(button[type=submit],button[data-answer=save],.git-primary,.primary,#search-next){
+ background:var(--active);color:var(--text);
+}
+dialog :is(.git-danger,.danger,button[data-answer=discard]){color:var(--popup-danger)}
+dialog :is(button[type=submit],button[data-answer=save],.git-primary,.primary,#search-next):hover,
+.menu button:enabled:hover,.workspace-context button:enabled:hover,.workspace-context button:focus{
+ background:var(--popup-selected);color:white;--muted:#e5f1fc;
+}
+dialog :is(.git-danger,.danger,button[data-answer=discard]):hover{background:#a53b41;color:white}
+nav .menu button:disabled,dialog button:disabled,.settings-panel button:disabled,.workspace-context button:disabled{opacity:.45;cursor:default}
+dialog input:not([type=checkbox],[type=color],[type=radio]),dialog select,dialog textarea,.settings-panel select{
+ min-width:0;max-width:100%;min-height:30px;padding:5px 9px;background:var(--editor);color:var(--text);
+ border:0;border-radius:4px;font:inherit;
+}
+dialog :is(input,textarea,select):focus,.settings-panel select:focus{outline:1px solid var(--accent);outline-offset:0}
+.workspace-context button{border-radius:4px}
+.menu button:hover kbd{color:inherit}
+/* Оставляем середину редактора открытой для найденной строки. */
+#search[open]{margin:clamp(8px,8vh,80px) 2vw auto auto}
+/* Результаты прокручиваются отдельно от полей поиска и подтверждения. */
+#workspace-search{width:min(780px,90vw);max-width:92vw}
+#workspace-search[open]{display:flex;flex-direction:column;gap:10px}
+#workspace-search form{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center}
+#workspace-search .replace{grid-column:2/-1}
+#workspace-search .summary{display:flex;align-items:center;gap:14px}
+#workspace-search .summary label{white-space:nowrap}
+#workspace-search p{margin:0;color:var(--muted)}
+#workspace-search .confirmation{max-height:24vh;overflow:auto}
+#workspace-search .confirmation button{margin-top:8px}
+#workspace-search .results{max-height:52vh;overflow:auto}
+#workspace-search .results:empty{display:none}
+#workspace-search .result-row,#workspace-search .results button{display:flex;align-items:center;gap:9px}
+#workspace-search .results .result-file{flex:1;min-width:0;margin:0;text-align:left;padding:6px 9px}
+#workspace-search .results .result-toggle{flex:none;padding:6px;order:-1;margin:0}
+#workspace-search .result-toggle svg{width:15px;height:15px}
+#workspace-search .result-toggle[aria-expanded=true] svg{transform:rotate(90deg)}
+#workspace-search .result-file[aria-current]{background:var(--active)}
+#workspace-search .result-context{margin:0 0 6px 36px;padding:7px 10px;background:var(--editor);border-radius:4px;overflow:auto;tab-size:4;line-height:1.55}
+#workspace-search .result-context>div>span{display:inline-block;min-width:4ch;color:var(--muted);margin-right:2ch;text-align:right;user-select:none}
+#workspace-search .results button:focus-visible{background:var(--hover);outline:1px solid var(--accent);outline-offset:-1px}
+#workspace-search .results small{margin-left:auto;white-space:nowrap;color:var(--muted)}
+#workspace-search .file-icon{flex:none}
+#workspace-search input[type=checkbox]{accent-color:var(--accent)}
+@media(max-width:550px){
+ #workspace-search form{grid-template-columns:minmax(0,1fr) auto}
+ #workspace-search .close{grid-row:3;grid-column:2}
+ #workspace-search .replace{grid-column:2}
+}
+
+/* У подсказок, списка параметров и сведений о контексте общий фон.
+   Непрозрачный запасной цвет нужен WebView без поддержки color-mix. */
+.stroka-hint,.settings-panel[role=tooltip],.agent-choice-menu,#agents :is(.agent-detail,.agent-add-menu){
+ background:var(--toolbar);background:color-mix(in srgb,var(--toolbar) 97%,transparent);
+ color:var(--text);border-radius:10px;box-shadow:0 6px 30px #0004,0 1px 5px #0003;
+ -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)
+}
+.stroka-hint{
+ position:fixed;inset:auto;margin:0;border:0;z-index:3000;pointer-events:none;user-select:none;
+ width:max-content;max-width:min(360px,100vw - 14px);max-height:calc(100vh - 14px);
+ overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;
+ padding:6px 10px;font:11px/1.4 system-ui;text-align:left
+}
+.stroka-hint>div{color:var(--muted);margin-top:2px;font-size:10.5px}

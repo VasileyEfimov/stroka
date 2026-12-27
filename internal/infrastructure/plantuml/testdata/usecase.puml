@@ -1,0 +1,47 @@
+@startuml
+left to right direction
+
+actor "Клиент" as Client
+actor "Оператор колл-центра" as Operator
+actor "Администратор системы" as Admin
+actor "Внешняя система KYC" as ExternalKYC
+
+package "Система проверки заявок" {
+  usecase "Подать заявку" as UC_Submit
+  usecase "Проверить заявку автоматически" as UC_AutoValidate
+  usecase "Провести ручную проверку" as UC_ManualCheck
+  usecase "Запросить уточнения у клиента" as UC_RequestClarify
+  usecase "Исправить данные по запросу" as UC_FixByClient
+  usecase "Отклонить заявку" as UC_Reject
+  usecase "Утвердить заявку" as UC_Approve
+  usecase "Настроить профили валидации" as UC_ConfigProfiles
+  usecase "Просмотреть историю проверок" as UC_ViewHistory
+  usecase "Экспортировать отчёт по проверкам" as UC_ExportReport
+}
+
+' Базовые связи акторов
+Client --> UC_Submit : подаёт
+Client --> UC_FixByClient : исправляет по запросу
+Operator --> UC_ManualCheck : проводит ручную проверку
+Operator --> UC_RequestClarify : запрашивает уточнения
+Operator --> UC_Approve : утверждает
+Operator --> UC_Reject : отклоняет
+Admin --> UC_ConfigProfiles : настраивает правила
+Admin --> UC_ViewHistory : просматривает историю
+Admin --> UC_ExportReport : экспортирует отчёт
+ExternalKYC --> UC_AutoValidate : предоставляет данные для проверки
+
+' Отношения include (обязательные шаги)
+UC_AutoValidate ..> UC_ViewHistory : включает логирование проверки
+UC_ManualCheck ..> UC_ViewHistory : фиксирует результат в истории
+
+' Отношения extend (опциональные/условные сценарии)
+UC_AutoValidate <.. UC_RequestClarify : при ошибках валидации
+UC_AutoValidate <.. UC_Reject : при критических ошибках
+UC_ManualCheck <.. UC_RequestClarify : если не хватает данных
+UC_ManualCheck <.. UC_Approve : при успешном разборе
+UC_ManualCheck <.. UC_Reject : при подтверждённом отказе
+
+' Обобщение ролей (generalization) — оператор и админ могут просматривать историю
+Operator ..|> Admin : является сотрудником с расширенными правами
+@enduml

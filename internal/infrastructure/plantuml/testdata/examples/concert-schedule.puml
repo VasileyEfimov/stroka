@@ -1,0 +1,32 @@
+@startuml
+title Запись на концерт
+skinparam style strictuml
+actor Пользователь as User
+participant Касса as Desk
+participant Афиша as Board
+participant Зал as Hall
+participant Сцена as Stage
+User -> Desk: Выбрать дату
+activate Desk
+loop По дням
+Desk -> Board: server_slots
+alt Свободно
+Board -> Desk: Место 1
+Desk -> Hall: Место 2
+Hall -> Stage: Место 3
+Stage -> Board: Место 4
+Board -> Desk: Место 5
+Desk -> Hall: Место 6
+Hall -> Stage: Место 7
+Stage -> Board: Место 8
+Board -> Desk: Место 9
+Desk -> Hall: Место 10
+Hall -> Stage: Место 11
+Stage -> Board: Место 12
+Board -> Desk: Место 13
+Desk -> Hall: Место 14
+end alt
+end loop
+Desk --> User: Готово
+deactivate Desk
+@enduml

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Stroka
+GenericName=Code Editor
+GenericName[ru]=Редактор кода
+Comment=Edit code and Markdown, work with Git and the terminal
+Comment[ru]=Редактирование кода и Markdown, работа с Git и терминалом
+Exec=/usr/bin/stroka
+Icon=stroka
+Terminal=false
+Categories=Development;IDE;

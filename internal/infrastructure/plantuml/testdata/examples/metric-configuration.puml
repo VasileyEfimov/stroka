@@ -1,0 +1,27 @@
+@startuml
+title Применение стилей редактора
+autonumber
+actor "Дизайнер" as User
+participant "settings-api" as demo.configuration
+participant "Настройки" as Prefs
+participant "Графический редактор" as Edit
+participant "Хранилище" as Store
+participant "Макет" as Page
+User -> demo.configuration: X-Mode:preview
+demo.configuration -> Prefs: pageId, layout
+Prefs -> Edit: Стиль 1
+Edit -> Store: Стиль 2
+Store -> Page: Стиль 3
+Page -> Prefs: Стиль 4
+Prefs -> Edit: Стиль 5
+Edit -> Store: Стиль 6
+Store -> Page: Стиль 7
+Page -> Prefs: Стиль 8
+Prefs -> Edit: Стиль 9
+Edit -> Store: Стиль 10
+Store -> Page: Стиль 11
+Page -> Prefs: Стиль 12
+Prefs -> Edit: Стиль 13
+demo.configuration --> User: 204 No Content
+User -> User: Обработка
+@enduml

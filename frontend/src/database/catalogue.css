@@ -1,0 +1,21 @@
+.db-catalogue{margin-top:5px;font-size:12px}
+.client-panel .db-catalogue summary,.client-panel .db-catalogue-entry{
+ display:flex;align-items:center;justify-content:flex-start;gap:6px;min-width:0;
+ width:100%;padding:3px 4px;font:inherit;line-height:1.45;text-align:left;background:transparent;
+}
+.client-panel .db-catalogue summary{color:var(--text);font-weight:550}
+.client-panel .db-catalogue summary:hover{background:var(--hover)}
+.db-catalogue summary::before{
+ content:'';flex:none;width:5px;height:5px;transform:rotate(-45deg);
+ border:solid currentColor;border-width:0 1.5px 1.5px 0;margin:0 3px;color:var(--muted);
+}
+.db-catalogue details[open] summary::before{transform:none;margin-top:-3px}
+.db-catalogue span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.db-catalogue small{flex:none;margin-left:auto;color:var(--muted);font:11px system-ui;font-variant-numeric:tabular-nums}
+.client-panel .db-catalogue-entry{padding-left:19px}
+.db-catalogue-entry::before{
+ content:'';box-sizing:border-box;flex:none;width:12px;height:10px;
+ border:1px solid currentColor;border-radius:1px;color:var(--accent);
+ background:linear-gradient(currentColor,currentColor) center 2px/100% 1px no-repeat,
+            linear-gradient(currentColor,currentColor) center bottom/1px 5px no-repeat;
+}

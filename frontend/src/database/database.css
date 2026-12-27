@@ -1,0 +1,46 @@
+@import '../clients/client.css';
+@import './catalogue.css';
+
+.db-editor{
+ flex:0 1 auto;position:relative;overflow:hidden;height:38%;min-height:44px;
+ max-height:72%;resize:vertical;border-bottom:1px solid var(--border);
+}
+.db-editor:focus-within{border-bottom-color:var(--accent)}
+.db-editor :is(.db-source,textarea){
+ margin:0;padding:8px 12px;white-space:pre;tab-size:4;
+ font:var(--editor-font-size,13px)/1.5 ui-monospace,"DejaVu Sans Mono",monospace;
+ font-variant-ligatures:none;
+}
+.db-source{position:absolute;inset:0 auto auto 0;pointer-events:none;color:var(--text)}
+.db-editor textarea{
+ position:relative;display:block;width:100%;height:100%;resize:none;
+ background:transparent;color:transparent;caret-color:var(--text);overflow:auto;
+}
+.db-editor textarea::placeholder{color:var(--muted)}
+.db-editor textarea::selection{background:color-mix(in srgb,var(--accent) 37%,transparent);color:transparent}
+.db-source :is(.tok-propertyName,.tok-typeName){color:var(--syntax-link)}
+.db-source :is(.tok-keyword,.tok-meta){color:var(--syntax-heading)}
+.db-source :is(.tok-number,.tok-bool,.tok-atom,.tok-literal){color:var(--syntax-marker)}
+.db-source :is(.tok-string,.tok-string2){color:var(--syntax-code)}
+.db-source .tok-variableName2{color:var(--syntax-em)}
+.db-source :is(.tok-operator,.tok-punctuation){color:var(--syntax-quote)}
+.db-source .tok-comment{color:var(--syntax-comment,var(--muted))}
+.db-table-bar{overflow:visible}
+.db-table-editor{
+ flex:1 1 0;min-width:0;height:calc(var(--editor-font-size,13px) * 1.5 + 13px);
+ min-height:30px;max-height:160px;background:var(--editor);border:1px solid var(--border);border-radius:4px;
+}
+.db-table-editor :is(.db-source,textarea){padding:4px 8px}
+.client-grid .db-header{padding:1px 5px 1px 9px}
+.db-header span{display:inline-block;vertical-align:middle;max-width:40ch;overflow:hidden;text-overflow:ellipsis;margin-right:5px}
+.db-header :is(.db-sort,.db-filter){width:21px;padding:0;vertical-align:middle;color:var(--muted);font-size:16px}
+.db-filter::before{
+ content:'';background:currentColor;width:12px;height:12px;
+ clip-path:polygon(0 5%,100% 5%,61% 50%,61% 88%,39% 100%,39% 50%);
+}
+.db-header button.applied{color:var(--accent);background:var(--active)}
+.client-content.modified .db-header button{display:none}
+.db-filter-dialog select,.db-filter-dialog input{margin:12px 0}
+.db-filter-dialog input{margin-left:8px;width:min(240px,45vw)}
+.db-sort-warning{width:min(440px,90vw);font:13px/1.5 system-ui,sans-serif}
+.db-sort-warning pre{overflow:auto;max-height:28vh;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}

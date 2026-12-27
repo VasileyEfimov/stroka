@@ -1,0 +1,119 @@
+.agent-answer{--ac-surface:color-mix(in srgb,var(--editor) 80%,var(--surface));--ac-bar:color-mix(in srgb,var(--text) 12%,var(--ac-surface))}
+.ac-text :is(p,h1,h2,h3,h4,h5,h6,ul,ol,blockquote){margin:0 0 .6em}
+.ac-text :is(h1,h2,h3,h4,h5,h6){line-height:1.35;font-size:1em}
+.ac-text h1{font-size:1.28em}
+.ac-text h2{font-size:1.16em}
+.ac-text h3{font-size:1.08em}
+.ac-text blockquote{border-left:3px solid var(--c);padding-left:.8em;color:var(--muted)}
+.ac-text hr{border:0;border-top:1px solid var(--border);margin:.9em 0}
+.ac-text ul,.ac-text ol{padding-left:1.6em}
+.ac-text li>:is(ul,ol){margin-bottom:0}
+.ac-text li.ac-task{list-style:none}
+.ac-text .ac-task input{margin:0 0 0 -1.5em;vertical-align:middle;accent-color:var(--c)}
+.ac-text .table-scroll{margin:0 0 .8em;white-space:normal}
+.ac-text table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;line-height:1.45}
+.ac-text th,.ac-text td{min-width:7em;padding:5px 9px;border:1px solid var(--border);text-align:left;vertical-align:top}
+.ac-text th{background:var(--ac-bar);font-weight:600}
+.ac-text tbody tr:nth-child(even){background:var(--ac-surface)}
+.ac-text code{background:color-mix(in srgb,var(--git-modified) 11%,transparent);color:var(--git-modified);border-radius:4px;padding:1px 4px;font: .94em ui-monospace,monospace}
+.ac-icon,.ac-state{flex:none;display:inline-grid;place-items:center;width:16px;height:16px}
+.ac-icon svg{width:100%;height:100%}
+.ac-steer-icon,.ac-prompt-icon{vertical-align:-3px;margin-right:6px;color:var(--c)}
+.agent-question .ac-icon svg{color:inherit}
+.agent-question .ac-icon:focus-visible{outline:2px solid var(--accent);border-radius:3px}
+.agent-answer .agent-question{margin-top:10px}
+.ac-group-icon svg,.ac-count{color:var(--c)}
+.ac-count{font-weight:600;font-variant-numeric:tabular-nums}
+.ac-detail,.ac-snippet{border:1px solid color-mix(in srgb,var(--text) 19%,transparent);margin:7px 0;border-radius:8px;overflow:hidden;background:var(--ac-surface);font-size:12px}
+.ac-detail>summary,.ac-bar{display:flex;align-items:center;gap:7px;padding:6px 9px;min-height:32px;cursor:pointer;list-style:none;background:var(--ac-bar);color:var(--muted)}
+.ac-detail>summary::-webkit-details-marker{display:none}
+.ac-detail>summary::after{content:"";width:5px;height:5px;flex:none;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin:0 4px 0 1px}
+.ac-detail[open]>summary::after{transform:rotate(45deg)}
+.ac-name,.ac-name small{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.ac-bar{cursor:default;padding-block:3px;min-height:28px;font-size:11px}
+#agents .ac-copy{color:inherit;display:grid;padding:3px}
+#agents .ac-copy:hover{color:var(--text)}
+.ac-body,.ac-snippet{user-select:text}
+.ac-body>.ac-snippet{margin:0;border-radius:0}
+.ac-body>.ac-snippet>.ac-bar{background:transparent}
+#agents .ac-source{color:var(--text);font:inherit}
+#agents .ac-snippet .mermaid-preview{margin:0 auto;padding:8px;max-height:42vh}
+#agents .ac-snippet .mermaid-preview img{max-height:calc(42vh - 16px);object-fit:contain}
+#agents .ac-snippet .mermaid-error{font-size:12px;padding:6px 9px}
+.ac-detail .ac-group{padding:1px 6px}
+.ac-group>.ac-detail{margin:3px 0}
+/* Компактная шапка и у одиночной команды, и у списка «Операции».
+   Между командами зазор меньше, чем на границе с текстом. */
+.ac-detail:not(.ac-file,.ac-agent){border:0;border-radius:0}
+.ac-detail:not(.ac-file,.ac-agent)>summary{border-radius:0;min-height:22px;padding-block:1px;line-height:1.25;background:color-mix(in srgb,var(--text) 5%,var(--ac-surface))}
+.ac-detail>summary:hover{color:var(--text);background:var(--hover)}
+.ac-group>.ac-detail:not(.ac-file,:first-child){margin-top:1px}
+.ac-group>.ac-detail:not(.ac-file,:last-child){margin-bottom:0}
+.ac-body pre,.ac-snippet pre{margin:0;overflow:auto;max-height:min(32vh,290px);white-space:pre;font:12px/1.55 ui-monospace,monospace;padding:7px 10px 10px;tab-size:4;user-select:text}
+.ac-body .git-patch-line{min-width:100%}
+.ac-result,.ac-body>.ac-text{font-size:12px;padding:5px 10px;color:var(--muted)}
+.ac-body>.ac-text{color:var(--text)}
+.ac-duration,.ac-added,.ac-removed,.ac-role{flex:none;font-size:11px;font-variant-numeric:tabular-nums}
+.ac-added,.ac-state.done{color:var(--git-added)}
+.ac-removed,.ac-state.error{color:var(--git-removed-line);font-weight:600}
+.ac-state.running::before{content:"";width:9px;height:9px;border-radius:50%;border:2px solid color-mix(in srgb,var(--c) 22%,transparent);border-top-color:var(--c);animation:petya-spin .95s linear infinite}
+@keyframes petya-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.ac-state.running::before{animation:none}}
+/* Блик проходит только по подписи выполняемой операции. Вывод и
+   индикатор статуса сохраняют обычную контрастность. */
+@media(prefers-reduced-motion:no-preference){
+ @supports (background-clip:text) or (-webkit-background-clip:text){
+  .ac-detail:not(.ac-file,.ac-agent)>summary:has(>.ac-state.running)>.ac-name{
+   background:linear-gradient(105deg,var(--muted) 36%,var(--text) 50%,var(--muted) 64%) 100% 0/250% 100%;
+   -webkit-background-clip:text;background-clip:text;color:transparent;
+   animation:ac-shimmer 1800ms linear var(--ac-delay,0ms) infinite;
+  }
+ }
+}
+@keyframes ac-shimmer{to{background-position:0 0}}
+.ac-file>summary,.ac-agent>summary{color:var(--text);font-size:13px}
+.ac-file{border-radius:4px;border-color:color-mix(in srgb,var(--text) 7%,var(--code))}
+.ac-file>summary{min-height:28px;padding:4px 5px;gap:5px;line-height:1.4;border-radius:0;background:color-mix(in srgb,var(--code) 68%,var(--surface));outline-offset:-2px}
+.ac-file>summary:hover{background:color-mix(in srgb,var(--hover) 35%,var(--code))}
+.ac-file>summary>.ac-name{flex:0 1 auto}
+.ac-file>summary>:is(.ac-added,.ac-removed){font-size:inherit;font-weight:500}
+.ac-file>summary>.ac-state{margin-left:auto}
+#agents .ac-open-file{padding:2px 0;color:var(--syntax-link);font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+#agents .ac-open-file:hover{color:var(--text);background:transparent}
+/* В свёрнутой строке оставляем у имени счётчики. Ошибки и ход
+   операции видны всегда, галочка и стрелка появляются при наведении. */
+.ac-file:not([open])>summary:not(:hover,:focus-visible)>.done,
+.ac-file:not([open])>summary:not(:hover,:focus-visible)::after{opacity:0}
+.ac-agent{border-left:3px solid var(--c)}
+.ac-agent>summary{background:color-mix(in srgb,var(--c) 10%,var(--ac-surface))}
+.ac-agent .ac-name{font-weight:600;color:var(--c)}
+.ac-agent .ac-name small,.ac-role{color:var(--muted);font-weight:400}
+.ac-agent .ac-name small{font-size:11px}
+#agents .ac-link{display:inline;padding:0 2px;color:var(--syntax-link);font:inherit;text-decoration:underline;text-underline-offset:2px;word-break:break-word;cursor:pointer;text-align:left}
+.ac-local::before{content:"↓ ";display:inline-block;margin-right:4px}
+#agents.agent-dropping::after{content:"＋  " attr(data-attach-hint);position:absolute;inset:8px;display:grid;place-items:center;pointer-events:none;z-index:5;border:2px dashed var(--c);border-radius:11px;color:var(--text);background:color-mix(in srgb,var(--surface) 90%,transparent);font-size:14px;text-align:center;padding:12px}
+.ac-detail>summary:has(.ac-tail){flex-wrap:wrap;row-gap:5px}
+.ac-detail[open]>summary>.ac-tail{display:none}
+.ac-tail{order:1;flex:0 0 100%;min-width:0;padding:4px 6px;background:var(--ac-surface);font:10px/1.45 ui-monospace,monospace}
+.ac-tail span{display:block;white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.ac-command>summary>.ac-name{font-size:calc(1em - 1pt)}
+.ac-command .ac-snippet pre{font-size:10px;line-height:1.45;padding:3px 8px 7px}
+.ac-command .ac-snippet .ac-bar{min-height:22px;padding:1px 7px;gap:4px;font-size:10px}
+.ac-command .ac-bar .ac-icon{width:13px;height:13px}
+.ac-command .ac-result{font-size:10px;padding-block:2px 6px}
+.ac-command pre.ac-wrap{white-space:pre-wrap;overflow-wrap:anywhere}
+#agents .ac-copy[aria-pressed=true]{color:var(--accent)}
+.ac-summary{margin:10px 0 0;background:var(--ac-surface);border:1px solid var(--border);border-radius:7px;overflow:hidden;font-size:12px}
+.ac-summary-head{display:flex;align-items:center;gap:6px;padding:6px 9px 3px}
+.ac-summary-head .done{background:var(--git-added);border-radius:50%;color:var(--editor)}
+.ac-summary-list{padding:0 9px 6px}
+.ac-summary-list strong{display:block;margin-bottom:3px}
+#agents .ac-change{display:flex;align-items:center;width:100%;padding:4px;gap:5px;text-align:left;color:var(--muted)}
+#agents .ac-change:hover:enabled{color:var(--text)}
+.ac-change .ac-name{flex:initial;direction:rtl;text-align:left;unicode-bidi:plaintext}
+.ac-change :is(.ac-added,.ac-removed){font-size:12px;font-weight:600}
+#agents .ac-more{color:var(--syntax-link);padding-left:4px}
+#agents .ac-fold{display:block;width:100%;color:var(--muted);background:var(--ac-bar);border-radius:0;font-size:11px}
+.ac-change[aria-expanded]::after{content:"";flex:none;width:5px;height:5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(-45deg);margin:0 4px 0 auto}
+.ac-change[aria-expanded=true]::after{transform:rotate(45deg)}
+.ac-summary .ac-body pre{margin:2px 0 6px;padding:5px 0;background:var(--editor);border-radius:4px}

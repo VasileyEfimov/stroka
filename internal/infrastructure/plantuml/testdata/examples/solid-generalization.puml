@@ -1,0 +1,6 @@
+@startuml
+left to right direction
+actor "Клиент" as Client
+usecase "Подать заявку" as UC_Submit
+Client --|> UC_Submit : подаёт
+@enduml

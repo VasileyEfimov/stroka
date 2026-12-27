@@ -1,0 +1,34 @@
+@startuml
+title Обработка документов
+
+top to bottom direction
+skinparam componentStyle rectangle
+skinparam shadowing false
+
+actor "Автор" as User
+node "Сервер" {
+    component "Приём документов" as API
+    rectangle "Очереди" {
+        component "Входящие" as A
+        component "Архив" as B
+    }
+    frame "Обработчики" {
+        node "Проверка" {
+            component "Импорт" as Worker
+        }
+    }
+    API --> A : Заявка\nПроверка формата
+    API --> B : Копия\nХранение оригинала
+    A --> Worker
+    B --> Worker
+}
+User --> API : Отправка
+note right of API
+    Доступ по пропуску
+
+    <script> & "текст"
+end note
+note bottom of A: Повторная попытка
+note right of B: Только чтение
+note bottom of Worker: Сверка подписи
+@enduml

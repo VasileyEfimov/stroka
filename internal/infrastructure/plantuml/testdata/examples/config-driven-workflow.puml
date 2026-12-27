@@ -1,0 +1,82 @@
+@startuml
+title Выставка иллюстраций
+autonumber
+actor "Художник" as User
+box "backend" #EAF2F8
+participant "Этап 1" as Step1
+participant "Этап 2" as Step2
+participant "Этап 3" as Step3
+participant "Этап 4" as Step4
+participant "Этап 5" as Step5
+participant "Этап 6" as Step6
+participant "Этап 7" as Step7
+participant "Этап 8" as Step8
+participant "Этап 9" as Step9
+end box
+
+== Иллюстрация 1 ==
+User -> Step1: Передать эскиз
+Step1 -> Step2: Слой 1
+Step2 -> Step3: Слой 2
+Step3 -> Step4: Слой 3
+Step4 -> Step5: Слой 4
+Step5 -> Step6: Слой 5
+Step6 -> Step7: Слой 6
+Step7 -> Step8: Слой 7
+Step8 -> Step9: Слой 8
+Step9 -> Step9: Проверить слои
+Step9 --> User: Готово
+
+== Иллюстрация 2 ==
+User -> Step1: Передать эскиз
+Step1 -> Step2: Слой 1
+Step2 -> Step3: Слой 2
+Step3 -> Step4: Слой 3
+Step4 -> Step5: Слой 4
+Step5 -> Step6: Слой 5
+Step6 -> Step7: Слой 6
+Step7 -> Step8: Слой 7
+Step8 -> Step9: Слой 8
+Step9 -> Step9: Проверить слои
+Step9 --> User: Готово
+
+== Иллюстрация 3 ==
+User -> Step1: Передать эскиз
+Step1 -> Step2: Слой 1
+Step2 -> Step3: Слой 2
+Step3 -> Step4: Слой 3
+Step4 -> Step5: Слой 4
+Step5 -> Step6: Слой 5
+Step6 -> Step7: Слой 6
+Step7 -> Step8: Слой 7
+Step8 -> Step9: Слой 8
+Step9 -> Step9: Проверить слои
+Step9 --> User: Готово
+
+== Иллюстрация 4 ==
+User -> Step1: Передать эскиз
+Step1 -> Step2: Слой 1
+Step2 -> Step3: Слой 2
+Step3 -> Step4: Слой 3
+Step4 -> Step5: Слой 4
+Step5 -> Step6: Слой 5
+Step6 -> Step7: Слой 6
+Step7 -> Step8: Слой 7
+Step8 -> Step9: Слой 8
+Step9 -> Step9: Проверить слои
+Step9 --> User: Готово
+
+== Иллюстрация 5 ==
+User -> Step1: Передать эскиз
+Step1 -> Step2: Слой 1
+Step2 -> Step3: Слой 2
+Step3 -> Step4: Слой 3
+Step4 -> Step5: Слой 4
+Step5 -> Step6: Слой 5
+Step6 -> Step7: Слой 6
+Step7 -> Step8: Слой 7
+Step8 -> Step9: Слой 8
+Step9 -> Step9: Проверить слои
+Step9 --> User: Готово
+
+@enduml

@@ -1,0 +1,72 @@
+.se-host {
+  color-scheme: dark;
+  --se-bg: #141a24;
+  --se-fg: #d3dfed;
+  --se-muted: #798ba1;
+  background: var(--se-bg);
+  color: var(--se-fg);
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+.se-viewport {
+  flex: 1;
+  overflow: auto;
+  overflow-anchor: none;
+  scrollbar-color: #455369 transparent;
+  scrollbar-width: thin;
+}
+.se-document {
+  position: relative;
+  min-height: 100%;
+  outline: none;
+  white-space: pre;
+  tab-size: 4;
+  font: 14px/var(--se-row) 'JetBrains Mono', 'DejaVu Sans Mono', monospace;
+  font-variant-ligatures: none;
+  caret-color: #fbcb82;
+}
+.se-gutter {
+  position: sticky;
+  left: 0;
+  height: 0;
+  z-index: 1;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.se-gutter > div { position: absolute; width: 100%; height: var(--se-row); line-height: var(--se-row) }
+.se-gutter + .se-document .se-row::before { content: none }
+.se-document ::selection { background: #355684 }
+.se-row {
+  position: absolute;
+  height: var(--se-row);
+  min-width: 100%;
+  width: max-content;
+  padding: 0 16px 0 10ch;
+  box-sizing: border-box;
+}
+.se-row::before {
+  content: attr(data-number);
+  position: absolute;
+  left: 0;
+  padding-right: 1ch;
+  width: 8ch;
+  text-align: right;
+  font-size: 13px;
+  color: var(--se-muted);
+  border-right: 1px solid #293444;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.se-row[data-mark=modified]::before { color: #73c3ff; text-shadow: 0 0 7px #48aaf7 }
+.se-row[data-mark=added]::before { color: #57de9e; text-shadow: 0 0 7px #258a5d }
+.se-row[data-mark=deleted]::before { color: #ff7779; text-decoration: line-through; text-shadow: 0 0 7px #d13d40 }
+.se-row .tok-propertyName, .se-row .tok-typeName, .se-row .tok-labelName { color: #86c3ff }
+.se-row .tok-keyword, .se-row .tok-meta, .se-row .tok-className { color: #c29afb }
+.se-row .tok-number, .se-row .tok-bool, .se-row .tok-atom { color: #efb271 }
+.se-row .tok-string, .se-row .tok-string2 { color: #90d9ac }
+.se-row .tok-comment { color: #8596a7; font-style: italic }
+.se-row .tok-punctuation { color: #9fadbe }
+.se-map { position: relative; width: clamp(44px, 7vw, 110px); background: #121721; cursor: pointer; touch-action: none }
+.se-map canvas { position: absolute; width: 100%; height: 100%; opacity: .63 }
+.se-map span { position: absolute; inset: 0 0 auto; background: #a4d5ff38; box-shadow: inset 2px 0 #80c4ff }
