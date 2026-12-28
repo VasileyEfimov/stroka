@@ -49,6 +49,7 @@ jobs:
           node build/release.mjs macos --universal
           shasum -a 256 build/bin/macos/install/*.zip
       - name: Проверить запуск на Mac сборки
+        timeout-minutes: 2
         run: |
           dir="$(mktemp -d)"
           case "$(uname -m)" in
@@ -57,12 +58,45 @@ jobs:
             *) exit 1 ;;
           esac
           ditto -x -k build/bin/macos/install/*-"$arch".zip "$dir"
-          "$dir/Stroka.app/Contents/MacOS/stroka" &
-          pid=$!
-          sleep 8
-          kill -0 "$pid"
-          kill "$pid"
-          wait "$pid" || test "$?" -eq 143
+          python3 -u - "$dir" <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          home = root / "home"
+          home.mkdir()
+          session = home / "Library/Application Support/stroka/session.json"
+          app = root / "Stroka.app/Contents/MacOS/stroka"
+          print("Запускаем приложение с чистым профилем")
+          process = subprocess.Popen([app], env=dict(os.environ, HOME=str(home)), stdin=subprocess.DEVNULL)
+          # Wails обрабатывает SIGTERM один раз. Даём WebKit загрузить
+          # интерфейс и подписаться на команду закрытия даже на медленном Mac.
+          try:
+              code = process.wait(timeout=20)
+          except subprocess.TimeoutExpired:
+              print("Запрашиваем выход через Wails")
+              process.terminate()
+          else:
+              sys.exit(f"Преждевременный выход приложения, код {code}")
+          try:
+              try:
+                  code = process.wait(timeout=10)
+              except subprocess.TimeoutExpired:
+                  # Повторный SIGTERM Wails игнорирует. Запрашиваем штатный
+                  # выход через AppKit только для запущенного нами процесса.
+                  print("Запрашиваем выход через AppKit")
+                  request = f"import AppKit; NSRunningApplication(processIdentifier: {process.pid})?.terminate()"
+                  subprocess.run(["swift", "-e", request], timeout=30)
+                  code = process.wait(timeout=10)
+          except subprocess.TimeoutExpired:
+              process.kill()
+              process.wait(timeout=5)
+              sys.exit(f"Приложение не закрылось. Сеанс записан — {session.exists()}")
+          # Сохранённый сеанс подтверждает ответ интерфейса через мост Go.
+          if code != 0 or not session.is_file() or not isinstance(json.loads(session.read_text()), dict):
+              sys.exit(f"Не подтверждено штатное закрытие, код {code}")
+          print("Приложение обработало команду, сохранило сеанс и завершилось")
+          PY
       - uses: actions/upload-artifact@v6
         with:
           name: macos-${{ github.sha }}
