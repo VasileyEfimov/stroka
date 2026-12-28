@@ -95,7 +95,7 @@ const menus = {
  edit: [[t('Отменить'), 'undo', 'Ctrl+Z'], [t('Повторить'), 'redo', 'Ctrl+Shift+Z'], [t('Вырезать'), 'cut', 'Ctrl+X'], [t('Копировать'), 'copy', 'Ctrl+C'], [t('Вставить'), 'paste', 'Ctrl+V'], [t('Выделить всё'), 'selectAll', 'Ctrl+A'], [t('Найти…'), 'find', 'Ctrl+F'], [t('Заменить…'), 'replace', 'Ctrl+R'], [t('Найти в пространстве…'), 'workspaceFind', 'Ctrl+Shift+F'], [t('Заменить в пространстве…'), 'workspaceReplace', 'Ctrl+Shift+R']],
  view: [[t('Эффекты окна…'),'appearance',''],[t('Параметры диаграммы…'),'diagramSettings',''],[t('Редактирование'), 'edit', ''], [t('Разделённый экран'), 'split', ''], [t('Просмотр'), 'preview', ''], [t('Показать/скрыть миникарту редактора'), 'toggleMinimap', ''], [t('Показать/скрыть миникарту пространства'), 'toggleWorkspaceMinimap', ''], [t('Показать/скрыть навигацию'), 'toggleNavigation', ''], [t('Показать/скрыть календарь'), 'toggleCalendar', ''], [t('Показать/скрыть диагностику'), 'toggleDiagnostics', ''], [t('Показать/скрыть шпаргалки'), 'toggleSheets', '']],
  git: gitMenu,
- settings: [[t('Системные логи'),'systemLog',''],[t('Автосохранение каждые 30 секунд'),'autosave30',''],[t('Автосохранение каждую минуту'),'autosave60',''],[t('Без автосохранения'),'autosaveOff',''],[t('Поддержка экранного диктора в терминале'),'terminalReader','']],
+ settings: [[t('Имя агента…'),'agentName',''],[t('Показать вводный ролик'),'showTour',''],[t('Системные логи'),'systemLog',''],[t('Автосохранение каждые 30 секунд'),'autosave30',''],[t('Автосохранение каждую минуту'),'autosave60',''],[t('Без автосохранения'),'autosaveOff',''],[t('Поддержка экранного диктора в терминале'),'terminalReader','']],
  help: [...Object.entries(manuals).map(([id,{title}])=>[title,id,'']), [t('О программе'), 'about', '']],
 };
 document.querySelector('#app').innerHTML = `
@@ -143,7 +143,7 @@ document.querySelector('#app').innerHTML = `
   <details><summary>Mermaid · MIT</summary><pre id="mermaid-license"></pre></details>
   <details><summary>${htmlT('xterm.js и addon-fit · MIT')}</summary><pre id="xterm-license"></pre></details>
   <details><summary>${htmlT('Клиенты БД и Kafka')}</summary><pre id="client-licenses"></pre></details>
-  <details><summary>${htmlT('Голосовой ввод Пети')}</summary><pre id="voice-licenses"></pre></details>
+  <details><summary>${htmlT('Голосовой ввод агента')}</summary><pre id="voice-licenses"></pre></details>
   <details><summary>go-yaml v3 · MIT, Apache 2.0</summary><pre id="yaml-license"></pre></details>
   <small>© 2026. All rights reserved.</small>
  </dialog>`;
@@ -230,7 +230,10 @@ function readPreference(key) {
  try { return window.localStorage.getItem(key); } catch { return null; }
 }
 function writePreference(key, value) {
- try { window.localStorage.setItem(key, value); } catch { /* Сохраняем выбор в текущем окне. */ }
+ try {
+  if(value===null)window.localStorage.removeItem(key);
+  else window.localStorage.setItem(key,value);
+ } catch { /* Сохраняем выбор в текущем окне. */ }
 }
 const ideZoom=setupIdeZoom(readPreference,writePreference);
 const appearance=setupAppearance({api,readPreference,writePreference});
@@ -1044,7 +1047,7 @@ function activate(tab) {
  else if(wasManual)setActivePanel(documentPanel);
  update();restoreView();
  spaceController?.projects?.activate(path);
- // Пока загружались вкладки, пользователь уже мог начать писать Пете.
+ // Пока загружались вкладки, пользователь уже мог начать писать агенту.
  if(!starting||!document.activeElement?.closest('#agents,.agents-menu'))focusDocument();
  editor.readOnly = busy || isReadOnly();
 }
@@ -1445,6 +1448,13 @@ async function command(name, tabId) {
  if(tour){
   if(name!=='close')return;
   tour.querySelector('.tour-skip').click();
+ }
+ if(name==='agentName'||name==='showTour'){
+  document.querySelectorAll('nav details').forEach(item=>item.open=false);
+  if(document.querySelector('dialog[open]'))return;
+  if(name==='agentName')agents.editName();
+  else showStartupTour({manual:true});
+  return;
  }
  if(name.startsWith('uiFont:')){
   document.querySelectorAll('nav details').forEach(item=>item.open=false);
@@ -1989,7 +1999,7 @@ async function restoreStartup(){
   terminal.restore();
  }
 }
-showStartupTour();
+showStartupTour({readPreference,writePreference});
 if(api()?.RestoreWorkspaceSession||api()?.RestoreSession||api()?.Restore||api()?.WorkspaceLast)void restoreStartup();
 else terminal.restore();
 

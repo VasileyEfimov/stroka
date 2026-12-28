@@ -49,6 +49,7 @@ test('Архитектура агентов — встроенные схемы 
  assert.equal(schemes.length,2);
  for(const [,source] of schemes)for(const dark of [true,false]){
   const {svg,width,height}=await renderMermaid(source,dark);
-  assert.ok(width>0&&height>0&&/Пет[ия]/.test(svg));
+  assert.ok(width>0&&height>0&&/агент/i.test(svg));
+  assert.doesNotMatch(svg,/Пет[ия]/);
  }
 });

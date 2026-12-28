@@ -65,9 +65,97 @@ function setup(commands = {}, preferences = {}, beforeLoad, keepTour=false) {
  Object.defineProperty(window.navigator,'language',{value:'ru-RU',configurable:true});
  window.eval('(async function(){"use strict";' + readFileSync(new URL(`../dist${script}`, import.meta.url), 'utf8').replaceAll('import.meta','({url:document.URL})') + '\n})()');
  const doc = window.document;
- if(!keepTour)doc.querySelector('#startup-tour .tour-skip').click();
+ if(!keepTour)doc.querySelector('#startup-tour .tour-skip')?.click();
  return { dom, window, doc, editor: doc.querySelector('#editor'), click: name => doc.querySelector(`[data-command=${name}]`).click() };
 }
+
+test('имя агента в подсказке значка, чате и уведомлении меняется сразу, пустая строка отличается от сброса',()=>{
+ const {window,doc,click}=setup();
+ const q=selector=>doc.querySelector(selector);
+ const key='stroka.agent-name';
+ const submit=()=>q('#agent-name-dialog button[type=submit]').click();
+ function check(name,label,value){
+  assert.equal(q('.agent-brand').textContent,name);
+  assert.equal(q('.agent-joke').dataset.host,name);
+  assert.equal(q('.agent-notice b').textContent,name+' ждёт подтверждения');
+  assert.equal(q('#agents-toggle').dataset.hint,label+' (Ctrl+Shift+A) · Правая кнопка — выбрать агента');
+  assert.equal(q('#agents-toggle').getAttribute('aria-label'),label);
+  assert.equal(window.localStorage.getItem(key),value);
+ }
+ try{
+  check('Петя','Агент Петя',null);
+  click('agentName');
+  assert.equal(q('#agent-name').value,'Петя');
+  q('#agent-name').value='  <b>Pedro</b>  ';
+  submit();
+  check('<b>Pedro</b>','Агент <b>Pedro</b>','<b>Pedro</b>');
+  assert.equal(q('.agent-brand b'),null);
+  window.nativeCommand('agentName');
+  assert.equal(q('#agent-name').value,'<b>Pedro</b>');
+  q('.agent-name-default').click();
+  q('.agent-name-cancel').click();
+  check('<b>Pedro</b>','Агент <b>Pedro</b>','<b>Pedro</b>');
+  click('agentName');
+  q('#agent-name').value='  ';
+  submit();
+  check('Агент','Агент','');
+  click('agentName');
+  q('.agent-name-default').click();
+  submit();
+  check('Петя','Агент Петя',null);
+  click('agentName');
+  q('#agent-name').dispatchEvent(new window.Event('input'));
+  submit();
+  check('Петя','Агент Петя','Петя');
+  window.localStorage.setItem(key,'Лев');
+  window.dispatchEvent(new window.StorageEvent('storage',{key}));
+  check('Лев','Агент Лев','Лев');
+  window.localStorage.clear();
+  window.dispatchEvent(new window.StorageEvent('storage'));
+  check('Петя','Агент Петя',null);
+ }finally{window.close();}
+});
+
+test('вводный ролик можно скрыть при запуске и один раз воспроизвести без изменения выбора',()=>{
+ const key='stroka.hide-startup-tour';
+ const first=setup({}, {},undefined,true);
+ try{
+  const box=first.doc.querySelector('#startup-tour input');
+  assert.equal(box.checked,false);
+  box.click();
+  assert.equal(first.window.localStorage.getItem(key),'true');
+  box.click();
+  assert.equal(first.window.localStorage.getItem(key),null);
+  box.click();
+  first.doc.querySelector('.tour-skip').click();
+  assert.equal(first.window.localStorage.getItem(key),'true');
+ }finally{first.window.close();}
+ const {window,doc,click}=setup({},{[key]:true,'stroka.agent-name':''},undefined,true);
+ try{
+  assert.equal(doc.querySelector('#startup-tour'),null);
+  assert.equal(doc.querySelector('.agent-brand').textContent,'Агент');
+  window.nativeCommand('showTour');
+  assert.equal(doc.querySelector('#startup-tour input'),null);
+  const old=doc.querySelector('#startup-tour img');
+  doc.querySelector('.tour-skip').click();
+  click('showTour');
+  assert.notEqual(doc.querySelector('#startup-tour img').src,old.src);
+  const steps=[];
+  const defer=window.setTimeout;
+  window.setTimeout=(fn,ms,...args)=>ms>10000?steps.push(fn):defer(fn,ms,...args);
+  old.onload();
+  assert.equal(steps.length,0);
+  for(const part of ['space','agent','git']){
+   const image=doc.querySelector('#startup-tour img');
+   assert.ok(image.src.includes('/tour/ru-'+part+'.gif'));
+   image.onload();
+   assert.equal(steps.length,1);
+   steps.shift()();
+  }
+  assert.equal(doc.querySelector('#startup-tour'),null);
+  assert.equal(window.localStorage.getItem(key),'true');
+ }finally{window.close();}
+});
 
 test('ссылки Markdown открывают браузер или вкладку, повторный переход сохраняет правки и историю',async()=>{
  const urls=[],reads=[],sessions=[],scrolls=[];
@@ -643,8 +731,9 @@ test('О программе и приветствие описывают при�
  assert.equal(about.open,true);
  const description=about.querySelector('p').textContent;
  assert.match(description,/^Stroka — среда разработки/);
- for(const feature of ['Git','терминал','пространств','Markdown','PlantUML','майнд-карты','Пете','базам данных','Kafka','Kubernetes'])assert.ok(description.includes(feature),feature);
+ for(const feature of ['Git','терминал','пространств','Markdown','PlantUML','майнд-карты','агенту','базам данных','Kafka','Kubernetes'])assert.ok(description.includes(feature),feature);
  assert.doesNotMatch(description,/кто и когда/);
+ assert.doesNotMatch(about.textContent,/Пет[яиею]/);
  assert.match(about.querySelector('#client-licenses').textContent,/scylladb/);
  assert.match(about.querySelector('#xterm-license').textContent,/xterm\.js authors/);
  assert.ok(editor.value.includes(description));
@@ -5238,8 +5327,18 @@ test('Агент Петя — выбор настроек, только явны
   enter();
   assert.equal(sends[0][3],'Привет\n\nФайлы для этого сообщения:\n"demo.md"\n"/other/a.go"');
   assert.ok(q('.agent-attachments').hidden);
-  assert.ok(q('.agent-joke').textContent);
+  const phrase=q('.agent-joke').textContent;
+  assert.ok(phrase);
+  const hint=()=>doc.querySelector('#agents-toggle').dataset.hint;
+  assert.match(hint(),/^Агент Петя .*\nВыполняется запрос$/);
+  window.nativeCommand('agentName');
+  doc.querySelector('#agent-name').value='Педро';
+  doc.querySelector('#agent-name-dialog button[type=submit]').click();
+  assert.match(hint(),/^Агент Педро .*\nВыполняется запрос$/);
+  assert.equal(q('.agent-joke').dataset.host,'Педро');
+  assert.equal(q('.agent-joke').textContent,phrase);
   const icon=q('.agent-indicator canvas');
+  assert.equal(icon.closest('.agent-aside'),q('.agent-joke').parentElement);
   assert.equal(icon.parentElement.getAttribute('aria-hidden'),'true');
   const chosen=icon.dataset.indicator;
   assert.ok(chosen);
@@ -5277,6 +5376,7 @@ test('Агент Петя — выбор настроек, только явны
   op({id:'other',kind:'edit',files:[{path:'main.go',action:'compare',before:'a\nb',after:'a\nc\nd'}]});
   finish({chat:'a',text:'Сначала `код`.\n\n```js\nconst a = 1;\n```'});await tick();
   assert.equal(q('.agent-joke').textContent,'');
+  assert.match(hint(),/^Агент Педро [^\n]+$/);
   assert.equal(icon.dataset.indicator,undefined);
   assert.equal(doc.querySelectorAll('.ac-detail').length,4);
   assert.equal(q('.ac-agent .ac-role').textContent,'Готово');

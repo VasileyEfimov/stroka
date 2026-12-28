@@ -16,7 +16,7 @@ const books = {
  'user-manual.md': {
   id: 'manual',
   chapters: ['user', 'install', 'files', 'settings', 'logs', 'views', 'map', 'markdown', 'search', 'uml', 'panels',
-   'diagnostics', 'workspace', 'gitLink', 'appearance', 'about', 'petyaLink', 'clients', 'terminal', 'sheets'],
+   'diagnostics', 'workspace', 'gitLink', 'appearance', 'about', 'agentLink', 'clients', 'terminal', 'sheets'],
  },
  'git-manual.md': {
   id: 'gitManual',

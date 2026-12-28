@@ -206,7 +206,7 @@ export function setupAgentControls({panel,api,active,file,clients,status,request
   dismiss();
   const s=active(),chat=s.chat;
   clients.attach(item=>{
-   if(s!==active()||s.chat!==chat)throw Error(t('Выберите исходный чат Пети.'));
+   if(s!==active()||s.chat!==chat)throw Error(t('Выберите исходный чат агента.'));
    s.contexts??=[];
    s.contexts.push(item);
    files(s);input.focus();

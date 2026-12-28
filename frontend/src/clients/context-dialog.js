@@ -6,7 +6,7 @@ export function reviewContext(snapshot,{target,accept}){
  const dialog=el('dialog','client-context-dialog');
  const title=el('h2','',snapshot.label);
  dialog.setAttribute('aria-label',t('Контекст вкладки'));
- const note=el('p','',target?t('Вставка в терминал «')+target.label+t('» без Enter. Убедитесь, что там запущен агент.'):t('Снимок будет приложен к следующему сообщению Пете.'));
+ const note=el('p','',target?t('Вставка в терминал «')+target.label+t('» без Enter. Убедитесь, что там запущен агент.'):t('Снимок будет приложен к следующему сообщению агенту.'));
  const warning=el('p','',t('Проверьте текст и удалите секреты. Снимок содержит часть данных текущей страницы и может остаться в истории агента.'));
  const text=el('textarea');
  text.spellcheck=false;

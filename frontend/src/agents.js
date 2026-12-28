@@ -11,7 +11,8 @@ import {setupAgentTrust} from './agent-trust.js';
 import {recordOperation,renderResponse,chatIcon} from './agent-cards.js';
 import {setupAgentDiagrams} from './agent-diagrams.js';
 import {setupAgentStatus} from './agent-status.js';
-import {petyaAside} from './agent-aside.js';
+import {setupAgentName} from './agent-name.js';
+import {agentAside} from './agent-aside.js';
 import {setupAgentIndicators} from './agent-indicators.js';
 import {attachmentLabel,controlsMarkup,setupAgentControls,messageWithFiles} from './agent-controls.js';
 import {panelLayout} from './agent-layout.js';
@@ -60,8 +61,6 @@ function bubble(item,agent){
 export function setupAgents({api,clients,workspace,directory,file,draggedFile,readPreference,writePreference,focusDocument,openFile}){
  const toggle=document.createElement('button');
  toggle.id='agents-toggle';
- toggle.dataset.hint=t('Агент Петя (Ctrl+Shift+A) · Правая кнопка — выбрать агента');
- toggle.setAttribute('aria-label',t('Агент Петя'));
  toggle.setAttribute('aria-expanded','false');
  toggle.innerHTML=mark;
  document.querySelector('.mode-tools').append(toggle);
@@ -73,14 +72,13 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
  panel.id='agents';
  panel.tabIndex=-1;
  panel.hidden=true;
- panel.setAttribute('aria-label',t('Агент Петя'));
  panel.dataset.attachHint=t('Добавить файлы к сообщению');
  panel.innerHTML=`
-  <div class="agent-drag" role="separator" aria-label="${htmlT('Ширина панели «Агент Петя»')}" aria-orientation="vertical" tabindex="0"></div>
-  <div class="agent-top">${mark}<span class="agent-brand">${htmlT('Петя')}</span><span class="agent-grip" tabindex="0" role="group" data-hint="${htmlT('Перетащите панель или используйте стрелки. Shift и стрелки меняют размер')}" aria-label="${htmlT('Перемещение панели')}" hidden></span><button class="agent-chats" aria-label="${htmlT('История чатов')}" aria-expanded="false"><b>${htmlT('Новый чат')}</b>⌄</button><button class="agent-login" data-hint="${htmlT('Авторизация клиента')}">${htmlT('Войти')}</button>
+  <div class="agent-drag" role="separator" aria-label="${htmlT('Ширина панели агента')}" aria-orientation="vertical" tabindex="0"></div>
+  <div class="agent-top">${mark}<span class="agent-brand"></span><span class="agent-grip" tabindex="0" role="group" data-hint="${htmlT('Перетащите панель или используйте стрелки. Shift и стрелки меняют размер')}" aria-label="${htmlT('Перемещение панели')}" hidden></span><button class="agent-chats" aria-label="${htmlT('История чатов')}" aria-expanded="false"><b>${htmlT('Новый чат')}</b>⌄</button><button class="agent-login" data-hint="${htmlT('Авторизация клиента')}">${htmlT('Войти')}</button>
    <button class="agent-new" data-hint="${htmlT('Новый чат')}" aria-label="${htmlT('Новый диалог')}">＋</button>
    <button class="agent-pin">${pinIcon}</button>
-   <button class="agent-hide" data-hint="${htmlT('Свернуть (Esc)')}" aria-label="${htmlT('Свернуть панель «Агент Петя»')}">×</button></div>
+   <button class="agent-hide" data-hint="${htmlT('Свернуть (Esc)')}" aria-label="${htmlT('Свернуть панель агента')}">×</button></div>
   <div class="agent-history menu" hidden><div class="agent-list"></div>
    <button class="agent-more" hidden>${htmlT('Показать ещё')}</button>
    <button class="agent-disconnect">${htmlT('Отключить клиент')}</button>
@@ -104,7 +102,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
     <div class="agent-decisions"></div>
     <button class="agent-skip" aria-keyshortcuts="Escape" data-hint="${htmlT('Пропустить (Esc)')}">${htmlT('Пропустить')}</button></div>
    <div class="agent-aside" aria-live="off">
-    <div class="agent-joke" data-host="${htmlT('Петя')}"></div>
+    <div class="agent-joke"></div>
     <span class="agent-indicator" aria-hidden="true"><canvas></canvas></span>
    </div>
    <div class="agent-status" role="status"></div>
@@ -120,7 +118,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
  const chats=q('.agent-chats'),history=q('.agent-history'),list=q('.agent-list'),more=q('.agent-more');
  const notice=permissionNotice(api);
  const showStatus=setupAgentStatus(q('.agent-status'));
- const remark=petyaAside(q('.agent-joke'));
+ const remark=agentAside(q('.agent-joke'));
  const indicators=setupAgentIndicators(q('.agent-indicator canvas'));
  // Иконка и реплики принадлежат переписке. Окончание первого RPC
  // освобождает поле ввода, но работа с субагентом ещё может продолжаться.
@@ -156,6 +154,14 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   }
  }
  const sessions=new Map(),requests=new Map();
+ let agentLabel;
+ const editName=setupAgentName(panel,readPreference,writePreference,(name,label)=>{
+  agentLabel=label;
+  toggle.setAttribute('aria-label',label);
+  panel.setAttribute('aria-label',label);
+  notice.setName(name);
+  indicate();
+ });
  let agent=readPreference('stroka.agent'),current,space='',available={},seq=0;
  const trust=setupAgentTrust(q('.agent-trust'),()=>current);
  const chatKey=(name,root)=>'stroka.agent-chat:'+name+':'+root;
@@ -192,7 +198,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   const working=[...sessions.values()].some(s=>backgroundBusy(s)||[...s.saved].some(([id,chat])=>id!==s.chat&&backgroundBusy(chat)));
   toggle.dataset.activity=pending?'waiting':requests.size||working?'working':'';
   const info=pending?t('{0} · {1} ожидает подтверждения',names[pending.agent],last(pending.root)):requests.size?t('Выполняется запрос'):working?t('Ожидаем продолжение ответа'):'';
-  toggle.dataset.hint=t('Агент Петя (Ctrl+Shift+A) · Правая кнопка — выбрать агента')+(info?'\n'+info:'');
+  toggle.dataset.hint=t('{0} (Ctrl+Shift+A) · Правая кнопка — выбрать агента',agentLabel)+(info?'\n'+info:'');
  }
  function updateSend(){
   const s=current;
@@ -979,5 +985,5 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   }
  }
  const restoreLayout=panelLayout(panel,readPreference,writePreference,dismiss);
- return {sync,tabDrop:transfer.tabDrop,clearDrop:transfer.clear};
+ return {sync,editName,tabDrop:transfer.tabDrop,clearDrop:transfer.clear};
 }

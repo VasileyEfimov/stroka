@@ -51,7 +51,7 @@ function levelMeter(input){
 }
 
 // Микрофон один на окно. Запись принадлежит конкретному чату, а не только
-// объекту сеанса, который Петя использует повторно при переходе по истории.
+// объекту сеанса, который агент использует повторно при переходе по истории.
 export function setupAgentVoice({panel,api,requestID,current,dismiss,changed,send}){
  const input=panel.querySelector('textarea');
  const button=document.createElement('button');

@@ -91,7 +91,11 @@
 .agent-edge:is(.e,.ne,.se){right:-3px}
 .agent-floating .agent-edge.se::after{content:"";position:absolute;inset:0 4px 4px 0;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);border-bottom-right-radius:7px}
 .agent-brand,.agent-joke::before{color:var(--c);font-weight:700;font-synthesis:weight}
-.agent-brand{border-right:1px solid color-mix(in srgb,var(--text) 32%,transparent);padding-right:10px;font-size:13px;white-space:nowrap;letter-spacing:.015em}
+.agent-brand{flex:none;max-width:32%;overflow:hidden;text-overflow:ellipsis;border-right:1px solid color-mix(in srgb,var(--text) 32%,transparent);padding-right:10px;font-size:13px;white-space:nowrap;letter-spacing:.015em}
+#agent-name-dialog{width:min(420px,92vw)}
+#agent-name{display:block;width:100%;margin-top:12px}
+#agent-name-help{font-size:13px;color:var(--muted)}
+#agent-name-dialog .agent-name-default{margin-right:auto}
 .agent-heading{gap:7px;padding-left:13px}
 .agent-project{margin-left:auto}
 .agent-composer{min-width:0;flex:none}
@@ -165,9 +169,9 @@
 .agent-indicator canvas{display:block;width:calc(100% * var(--frames));height:100%}
 .agent-joke:empty,.agent-joke:empty+.agent-indicator{display:none}
 @media(prefers-reduced-motion:no-preference){
- .agent-indicator canvas{animation:petya-frames 2.56s steps(var(--frames)) infinite}
+ .agent-indicator canvas{animation:agent-frames 2.56s steps(var(--frames)) infinite}
 }
-@keyframes petya-frames{to{transform:translateX(-100%)}}
+@keyframes agent-frames{to{transform:translateX(-100%)}}
 .agent-sent-files{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
 .agent-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;font-size:12px;border-radius:5px;padding:3px 6px;background:color-mix(in srgb,var(--editor) 52%,transparent);vertical-align:middle}
 .agent-chip>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

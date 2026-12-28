@@ -97,7 +97,7 @@ export function permissionNotice(api){
  notice.setAttribute('role','alert');
  notice.setAttribute('aria-atomic','true');
  notice.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7ZM10 20a2.5 2.5 0 0 0 4 0M3 4 1 7m20-3 2 3"/></svg><div><b></b><span></span></div>';
- notice.querySelector('b').textContent=t('Петя ждёт подтверждения');
+ const title=notice.querySelector('b');
  const source=notice.querySelector('span');
  document.body.append(notice);
  let owner;
@@ -143,6 +143,7 @@ export function permissionNotice(api){
   }catch{audio?.close().catch(()=>{});}
  }
  return {
+  setName(name){title.textContent=t('{0} ждёт подтверждения',name);},
   show(id,label){
    owner=id;
    source.textContent=label;

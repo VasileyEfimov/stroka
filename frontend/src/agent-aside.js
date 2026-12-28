@@ -3,7 +3,7 @@ import {agentPhrases} from './agent-phrases.js';
 
 // Реплики живут только в интерфейсе. При скрытии или запросе подтверждения
 // освобождаем таймер, не добавляя сообщения в историю и контекст модели.
-export function petyaAside(node,lang=language){
+export function agentAside(node,lang=language){
  // Перемешиваем один раз на окно. За полный круг реплики не повторяются.
  const phrases=agentPhrases(lang);
  let id,timer,index=0;

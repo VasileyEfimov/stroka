@@ -489,7 +489,7 @@ export function setupAgentIndicators(canvas){
   }catch(error){
    // Ошибка декоративного значка не должна прерывать отправку сообщения.
    canvas.parentElement.hidden=true;
-   logError(t('Индикатор Пети'),error);
+   logError(t('Индикатор агента'),error);
   }
  }
  new MutationObserver(render).observe(document.documentElement,{attributeFilter:['data-theme']});

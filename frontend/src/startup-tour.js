@@ -6,13 +6,17 @@ import './startup-tour.css';
 const clips=[
  {file:'space',label:t('Пространство'),duration:20000,
   caption:t('Через «+» откройте две папки. Вернитесь в первую через список над деревом.')},
- {file:'agent',label:t('Петя'),duration:language==='ru'?13470:12400,
-  caption:t('Откройте Петю справа вверху. Попросите добавить команду запуска в README.md.')},
+ {file:'agent',label:t('Агент'),duration:language==='ru'?13470:12400,
+  caption:t('Откройте агента справа вверху. Попросите добавить команду запуска в README.md.')},
  {file:'git',label:'Git',duration:language==='ru'?13940:14070,
   caption:t('В Git → Commit проверьте правку, введите сообщение и создайте локальный коммит.')},
 ];
 
-export function showStartupTour(){
+const hiddenKey='stroka.hide-startup-tour';
+let playback=0;
+
+export function showStartupTour({manual=false,readPreference,writePreference}){
+ if(!manual&&readPreference(hiddenKey)==='true')return;
  const dialog=document.createElement('dialog');
  dialog.id='startup-tour';
  dialog.setAttribute('aria-labelledby','tour-title');
@@ -23,14 +27,19 @@ export function showStartupTour(){
    <div class="tour-chapters"></div>
   </div>
   <div class="tour-screen"></div>
+  <p aria-live="polite" id="tour-caption"></p>
   <div class="tour-bottom">
-   <p aria-live="polite" id="tour-caption"></p>
+   ${manual?'':`<label><input type="checkbox">${htmlT('Больше не показывать')}</label>`}
    <button class="tour-skip primary" autofocus aria-keyshortcuts="Escape">${htmlT('Пропустить')}</button>
   </div>`;
  const screen=dialog.querySelector('.tour-screen');
  const caption=dialog.querySelector('#tour-caption');
  const skip=dialog.querySelector('.tour-skip');
  const chapters=dialog.querySelector('.tour-chapters');
+ if(!manual){
+  const hide=dialog.querySelector('input');
+  hide.onchange=()=>writePreference(hiddenKey,hide.checked?'true':null);
+ }
  let timer,revision=0;
  function close(){
   clearTimeout(timer);
@@ -53,7 +62,7 @@ export function showStartupTour(){
   image.onerror=()=>{if(current===revision)close();};
   screen.replaceChildren(image);
   // При повторном выборе главы WebView должен начать с первого кадра.
-  image.src='/tour/'+(language==='ru'?'ru':'en')+'-'+clip.file+'.gif?play='+current;
+  image.src='/tour/'+(language==='ru'?'ru':'en')+'-'+clip.file+'.gif?play='+(++playback);
  }
  const buttons=clips.map((clip,i)=>{
   const button=document.createElement('button');
@@ -71,7 +80,7 @@ export function showStartupTour(){
  document.body.append(dialog);
  dialog.showModal();
  skip.focus({preventScroll:true});
- if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
+ if(!manual&&window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
   const start=document.createElement('button');
   start.textContent='▶ '+t('Знакомство со Stroka');
   start.onclick=()=>{skip.focus();play(0);};

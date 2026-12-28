@@ -43,7 +43,7 @@ export function connectionDialog({item={},client,api,config}){
  keep.onchange();
  fields.append(risk);
  settings.credentials?.({password,keep,risk});
- const allow=field('allowAgents',t('Разрешить агентам и Пете доступ к данным входа'),'checkbox',item.allowAgents,true);
+ const allow=field('allowAgents',t('Разрешить агентам доступ к данным входа'),'checkbox',item.allowAgents,true);
  const access=el('small','client-wide',t('Разрешает добавить пароль или токен при передаче контекста. Проверьте получателя. Уже переданные данные отозвать нельзя.'));
  allow.onchange=()=>{access.hidden=!allow.checked;};
  allow.onchange();

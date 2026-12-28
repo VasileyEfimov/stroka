@@ -56,8 +56,8 @@
 .ac-duration,.ac-added,.ac-removed,.ac-role{flex:none;font-size:11px;font-variant-numeric:tabular-nums}
 .ac-added,.ac-state.done{color:var(--git-added)}
 .ac-removed,.ac-state.error{color:var(--git-removed-line);font-weight:600}
-.ac-state.running::before{content:"";width:9px;height:9px;border-radius:50%;border:2px solid color-mix(in srgb,var(--c) 22%,transparent);border-top-color:var(--c);animation:petya-spin .95s linear infinite}
-@keyframes petya-spin{to{transform:rotate(360deg)}}
+.ac-state.running::before{content:"";width:9px;height:9px;border-radius:50%;border:2px solid color-mix(in srgb,var(--c) 22%,transparent);border-top-color:var(--c);animation:agent-spin .95s linear infinite}
+@keyframes agent-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.ac-state.running::before{animation:none}}
 /* Блик проходит только по подписи выполняемой операции. Вывод и
    индикатор статуса сохраняют обычную контрастность. */
