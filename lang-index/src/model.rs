@@ -11,7 +11,9 @@ pub enum Kind {
     Outline,
     Interfaces,
     Definition,
+    Usages,
     Implementation,
+    Parent,
 }
 
 #[derive(Deserialize)]
@@ -58,6 +60,8 @@ pub struct Symbol {
     pub start: usize,
     pub end: usize,
     pub line: usize,
+    #[serde(skip_deserializing, skip_serializing_if = "str::is_empty")]
+    pub direction: &'static str,
 }
 
 #[derive(Serialize, Deserialize, Debug, Default)]
@@ -73,6 +77,12 @@ pub(crate) struct Declaration {
     pub field_type: String,
     #[serde(default)]
     pub concrete: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub type_parameters: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub base_arguments: Vec<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Default)]

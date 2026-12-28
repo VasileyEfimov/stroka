@@ -72,7 +72,11 @@ impl<'a> Matches<'a> {
         }
         let module = !self.target.module.is_empty() && self.matches_module(path, &symbols.package);
         for d in symbols.entries {
-            if d.symbol.kind == "impl" || !d.symbol.valid() {
+            // Безымянные лямбды видны в структуре файла, где есть
+            // сигнатура и строка. Общий поиск имён оставляем для объявлений.
+            let lambda = d.symbol.kind == "lambda";
+            if d.symbol.kind == "impl" || lambda && self.kind != Kind::Outline || !d.symbol.valid()
+            {
                 continue;
             }
             if self.kind == Kind::Definition {
@@ -91,7 +95,9 @@ impl<'a> Matches<'a> {
                 if !self.is_implementation(&d) {
                     continue;
                 }
-            } else if !self.query.is_empty() && !d.symbol.name.to_lowercase().contains(&self.query)
+            } else if !self.query.is_empty()
+                && !d.symbol.name.to_lowercase().contains(&self.query)
+                && !(lambda && d.symbol.signature.to_lowercase().contains(&self.query))
             {
                 continue;
             }
@@ -102,7 +108,7 @@ impl<'a> Matches<'a> {
         }
     }
 
-    fn matches_module(&self, path: &str, package: &str) -> bool {
+    pub(crate) fn matches_module(&self, path: &str, package: &str) -> bool {
         let stem = path.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(path);
         let parent = path.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
         let module = &self.target.module;
@@ -111,7 +117,13 @@ impl<'a> Matches<'a> {
                 (!parent.is_empty() && module.ends_with(parent))
                     || (!package.is_empty() && module.rsplit('/').next() == Some(package))
             }
-            Some(Language::Java) => stem.ends_with(module),
+            Some(Language::Java) => {
+                stem.ends_with(module)
+                    || !package.is_empty()
+                        && module
+                            .rsplit_once('/')
+                            .is_some_and(|(prefix, _)| prefix == package.replace('.', "/"))
+            }
             Some(Language::Python) => {
                 stem == module
                     || stem
@@ -139,7 +151,7 @@ impl<'a> Matches<'a> {
         }
     }
 
-    fn rank(&self, d: &Declaration, path: &str, module: bool) -> Option<u32> {
+    pub(crate) fn rank(&self, d: &Declaration, path: &str, module: bool) -> Option<u32> {
         if d.symbol.name != self.target.name
             && !(self.lang == Some(Language::Sql)
                 && d.symbol.name.eq_ignore_ascii_case(&self.target.name))

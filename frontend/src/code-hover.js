@@ -19,18 +19,20 @@ function isName(token,file){
 // весь документ дополнительными span и не меняя выделение редактора.
 function plainWord(target,file,{x,y}){
  const span=target.closest('span');
- const html=/\.html?$/i.test(file);
+ const html=/\.html?$/i.test(file),java=/\.java$/i.test(file);
  if(html){
   if(!span?.matches('.tok-string'))return;
   const attr=span.previousElementSibling?.previousElementSibling;
   if(!attr?.matches('.tok-propertyName')||!/^(?:id|class|for|href)$/i.test(attr.textContent))return;
   if(/^href$/i.test(attr.textContent)&&!/^["']?#/.test(span.textContent))return;
- }else if(span||!/\.(?:cs|kts?|swift|dart|php|rb|lua|sql|sh|bash)$/i.test(file))return;
+ }else if(span||!java&&!/\.(?:cs|kts?|swift|dart|php|rb|lua|sql|sh|bash)$/i.test(file))return;
  const caret=document.caretPositionFromPoint?.(x,y)||document.caretRangeFromPoint?.(x,y);
  const node=caret?.offsetNode||caret?.startContainer,at=caret?.offset??caret?.startOffset;
  if(node?.nodeType!==Node.TEXT_NODE||!target.contains(node))return;
  const start=Math.max(0,at-256),text=node.data.slice(start,at+256);
- const words=html?/[-_\p{ID_Start}][-\p{ID_Continue}]*/gu:/[_\p{ID_Start}][\p{ID_Continue}]*/gu;
+ // В Java -> остаётся простым текстом. Отличаем параметры лямбды от case и default.
+ if(java&&!node.previousSibling?.matches?.('.tok-definition')&&node.previousSibling?.textContent!==')')return;
+ const words=java?/->/g:html?/[-_\p{ID_Start}][-\p{ID_Continue}]*/gu:/[_\p{ID_Start}][\p{ID_Continue}]*/gu;
  for(const match of text.matchAll(words)){
   const from=start+match.index,to=from+match[0].length;
   if(from>at)break;

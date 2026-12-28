@@ -11,6 +11,47 @@ import (
 	"stroka/internal/usecase/codeindex"
 )
 
+// Текущий документ и изменённая вкладка затеняют записи на диске.
+// Сохранённый вызов из другого файла должен остаться доступным.
+func TestRealUsages(t *testing.T) {
+	program := os.Getenv("STROKA_TEST_INDEX")
+	if program == "" {
+		t.Skip("укажите абсолютный путь к локальной сборке Rust в STROKA_TEST_INDEX")
+	}
+	root := indexRoot(t)
+	for path, text := range map[string]string{
+		"client.go": "package p\nfunc call(s Store, d Disk) { s.Save(); d.Save() }",
+		"disk.go":   "package p\ntype Disk struct{}\nfunc (Disk) Save(){}",
+		"draft.go":  "package p\nfunc f(s Store){s.Save();s.Save()}",
+	} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cli := Local{Path: func() (string, error) { return program, nil }}
+	if _, err := cli.Index(t.Context(), root, nil); err != nil {
+		t.Fatal(err)
+	}
+	doc := "package p\ntype Store interface{ Save() }"
+	draft := "package p\n// 😀 Save()\nfunc draft(s Store){ s.Save() }"
+	req := codeindex.Request{Kind: "usages", Path: "store.go", Text: doc, Offset: strings.Index(doc, "Save"),
+		Overlays: []codeindex.Overlay{{Path: "draft.go", Text: draft}}}
+	result, err := cli.Query(t.Context(), root, req)
+	if err != nil || len(result.Items) != 2 || result.Truncated {
+		t.Fatal(err, result)
+	}
+	a, b := result.Items[0], result.Items[1]
+	if a.Path != "draft.go" || a.Name != "Save" || a.Kind != "usage" || a.Owner != "Store" || a.Line != 3 || a.Signature != "func draft(s Store){ s.Save() }" || b.Path != "client.go" || b.Line != 2 {
+		t.Fatalf("неверные места использования %+v", result.Items)
+	}
+	req.Path, req.Text, req.Offset = a.Path, draft, a.Start
+	req.Overlays = []codeindex.Overlay{{Path: "store.go", Text: doc}}
+	again, err := cli.Query(t.Context(), root, req)
+	if err != nil || len(again.Items) != 2 || again.Items[0] != a || again.Items[1] != b {
+		t.Fatal(err, again)
+	}
+}
+
 // Проверяем смещения именно из ответа для стрелок, включая текст с
 // символом вне BMP перед объявлением. Исходник интерфейса ещё не сохранён.
 func TestRealInterfaces(t *testing.T) {
@@ -70,7 +111,32 @@ func TestRealInterfaces(t *testing.T) {
 			if i == 0 && target.Name != "Local" || i > 0 && (target.Owner != "Local" || target.Name != marker.Name) {
 				t.Fatal(tc.path, marker, target)
 			}
+			// Обратный переход из сохранённой реализации должен учитывать
+			// определение, которое ещё не попало на диск.
+			body, err := os.ReadFile(filepath.Join(root, target.Path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			back, err := manager.Navigate(root, codeindex.Request{
+				Kind: "parent", Path: target.Path, Text: string(body), Offset: target.Start,
+				Overlays: []codeindex.Overlay{{Path: tc.path, Text: tc.body}},
+			})
+			if err != nil || len(back.Items) != 1 || back.Items[0].Path != tc.path ||
+				back.Items[0].Start != marker.Start || back.Items[0].End != marker.End || back.Items[0].Name != marker.Name {
+				t.Fatal(tc.path, marker, err, back)
+			}
 		}
+	}
+	lambda := codeindex.Request{Kind: "interfaces", Path: "Job.java", Text: "// 😀\nclass Job { Repo task = k -> true; }"}
+	arrows, err := manager.Navigate(root, lambda)
+	if err != nil || len(arrows.Items) != 1 || arrows.Items[0].Name != "->" || arrows.Items[0].Direction != "up" {
+		t.Fatal(err, arrows)
+	}
+	lambda.Kind, lambda.Offset = "parent", arrows.Items[0].Start
+	lambda.Overlays = []codeindex.Overlay{{Path: "Repo.java", Text: "interface Repo { boolean save(String key); }"}}
+	methods, err := manager.Navigate(root, lambda)
+	if err != nil || len(methods.Items) != 1 || methods.Items[0].Path != "Repo.java" || methods.Items[0].Name != "save" {
+		t.Fatal(err, methods)
 	}
 	// Одно чрезмерно длинное имя не должно лишить стрелок остальной файл.
 	var source strings.Builder

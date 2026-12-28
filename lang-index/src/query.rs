@@ -1,5 +1,8 @@
+mod functional;
 mod go;
 mod inheritance;
+mod markers;
+mod usages;
 
 use crate::{
     Result, cache,
@@ -23,6 +26,15 @@ impl Documents<'_> {
         &self,
         include: impl Fn(&str) -> bool,
         needle: &str,
+        visitor: impl FnMut(&str, &FileSymbols) -> bool,
+    ) -> Result<()> {
+        self.visit_matching(include, |row| row.contains(needle), visitor)
+    }
+
+    fn visit_matching(
+        &self,
+        include: impl Fn(&str) -> bool,
+        accept_row: impl Fn(&str) -> bool,
         mut visitor: impl FnMut(&str, &FileSymbols) -> bool,
     ) -> Result<()> {
         for (path, file) in &self.buffers {
@@ -38,8 +50,7 @@ impl Documents<'_> {
                     && !self.buffers.contains_key(path)
                     && include(path)
             },
-            needle,
-            false,
+            accept_row,
             |path, file| visitor(&path, &file),
         )
     }
@@ -68,10 +79,10 @@ fn check(req: &Request) -> Result<()> {
 // Для значков нужны позиции в текущем буфере, даже когда индекс ещё не готов.
 // Повторяющийся длинный путь не должен переполнить транспорт Go.
 fn interfaces(req: Request) -> Result<Response> {
-    if Language::from_path(&req.path) == Some(Language::JavaScript) {
-        return Ok(Response::default());
-    }
-    let (symbols, truncated) = Analyzer::default().interfaces(&req.path, &normalize(req.text))?;
+    let language = Language::from_path(&req.path).ok_or("язык не поддерживается")?;
+    let (mut symbols, truncated) =
+        Analyzer::default().interfaces(&req.path, &normalize(req.text))?;
+    markers::select(&mut symbols, language);
     let mut result = Response {
         truncated,
         ..Default::default()
@@ -104,10 +115,16 @@ pub(crate) fn run(root: &Dir, req: Request) -> Result<Response> {
     if req.kind == Kind::Interfaces {
         return interfaces(req);
     }
+    if req.kind == Kind::Usages {
+        return usages::find(root, req);
+    }
     let mut analyzer = Analyzer::default();
     let mut overlays = HashSet::new();
     let lang = Language::from_path(&req.path);
-    let at_cursor = matches!(req.kind, Kind::Definition | Kind::Implementation);
+    let at_cursor = matches!(
+        req.kind,
+        Kind::Definition | Kind::Implementation | Kind::Parent
+    );
     let (active, target) = if lang.is_some() {
         overlays.insert(req.path.clone());
         analyzer.parse(
@@ -125,8 +142,9 @@ pub(crate) fn run(root: &Dir, req: Request) -> Result<Response> {
     }
     let target = target.unwrap_or_default();
     if let Some(language) = lang
-        && req.kind == Kind::Implementation
-        && (target.is_type || !target.owner.is_empty())
+        && (req.kind == Kind::Parent
+            || req.kind == Kind::Implementation && (target.is_type || !target.owner.is_empty())
+            || req.kind == Kind::Definition && target.name == "->" && language == Language::Java)
     {
         let mut buffers = BTreeMap::from([(req.path.clone(), active)]);
         for overlay in req.overlays.unwrap_or_default() {
@@ -142,10 +160,15 @@ pub(crate) fn run(root: &Dir, req: Request) -> Result<Response> {
             language,
             buffers,
         };
-        return if language == Language::Go {
-            go::implementations(&documents, &req.path, &target)
-        } else {
-            inheritance::implementations(&documents, &req.path, &target)
+        let parent = req.kind != Kind::Implementation;
+        return match (language, parent) {
+            (Language::Go, true) => go::parents(&documents, &req.path, &target),
+            (Language::Go, false) => go::implementations(&documents, &req.path, &target),
+            (Language::Java, true) if target.name == "->" => {
+                functional::parent(&documents, &target)
+            }
+            (_, true) => inheritance::parents(&documents, &req.path, &target),
+            (_, false) => inheritance::implementations(&documents, &req.path, &target),
         };
     }
     let mut matches = Matches::new(req.kind, lang, &req.path, &req.query, target);
@@ -175,8 +198,10 @@ pub(crate) fn run(root: &Dir, req: Request) -> Result<Response> {
         root,
         if search { None } else { lang },
         include,
-        &needle,
-        search || lang == Some(Language::Sql),
+        |row| {
+            row.contains(&needle)
+                || (search || lang == Some(Language::Sql)) && row.to_lowercase().contains(&needle)
+        },
         |path, symbols| {
             matches.scan(&path, symbols);
             matches.wants_more()

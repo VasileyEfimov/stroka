@@ -59,7 +59,7 @@ export function link(text,href){
 
 // Из браузерного File нельзя восстановить путь по имени. Внутренние
 // перетаскивания берём из текущего дерева и вкладок, внешние — из Wails.
-export function setupTransfer({panel,input,api,active,attach,draggedFile,status,dismiss,openFile}){
+export function setupTransfer({panel,input,api,active,attach,draggedFiles,status,dismiss,openFile}){
  const ready=()=>!panel.hidden&&active()?.root&&!active().login&&!active().readOnly;
  let hoverTarget,leaveTimer;
  function highlight(on,target=null){
@@ -121,22 +121,14 @@ export function setupTransfer({panel,input,api,active,attach,draggedFile,status,
    }
   }catch(error){if(same())report(s,error);}
  }
- // В WebKitGTK Dolphin отдаёт text/uri-list без Files. Без отмены dragover
- // WebKit может сразу заменить страницу редактора картинкой, минуя drop.
- // Перехватываем и промахи мимо панели, но даём Wails получить пути.
- function guardExternalDrop(event){
-  const data=event.dataTransfer;
-  const types=data?.types;
-  if(!types?.includes('Files')&&!types?.includes('text/uri-list')&&!data?.files?.length)return;
-  event.preventDefault();
-  if(event.type==='drop'){highlight(false);return;}
-  const over=event.composedPath().includes(panel)&&ready();
-  data.dropEffect=over?'copy':'none';
-  highlight(over,event.target);
+ function externalDrop(target,paths){
+  const over=!!(ready()&&target&&panel.contains(target));
+  highlight(over&&!paths,target);
+  if(over&&paths)void receive(paths);
+  return over;
  }
- for(const type of ['dragenter','dragover','drop'])window.addEventListener(type,guardExternalDrop,true);
  function treeDrag(event){
-  if(!ready()||!draggedFile())return;
+  if(!ready()||!draggedFiles()?.length)return;
   event.preventDefault();
   event.dataTransfer.dropEffect='copy';
   highlight(true,event.target);
@@ -149,26 +141,15 @@ export function setupTransfer({panel,input,api,active,attach,draggedFile,status,
   clearTimeout(leaveTimer);
   leaveTimer=setTimeout(()=>highlight(false),70);
  });
- window.addEventListener('dragend',()=>highlight(false));
  panel.addEventListener('drop',event=>{
   highlight(false);
   if(!ready())return;
-  const path=draggedFile();
-  if(path){
+  const paths=draggedFiles();
+  if(paths?.length){
    event.preventDefault();event.stopPropagation();
-   dismiss();attach(active(),[path]);
+   dismiss();attach(active(),paths);
   }
  });
- // Wails проверяет цель по исходным координатам. При Xft.dpi=144
- // GTK отдаёт x=3550 для x=2366 в WebKit, даже когда devicePixelRatio=1.
- // Ширина WebView совпадает с шириной окна GTK, высота исключает меню.
- // Проверяем цель сами, применяя один коэффициент к обеим осям.
- window.runtime?.OnFileDrop?.((x,y,paths)=>{
-  highlight(false);
-  if(!ready())return;
-  const scale=/^Linux/.test(navigator.platform)&&window.outerWidth>0?window.innerWidth/window.outerWidth:1;
-  if(panel.contains(document.elementFromPoint(x*scale,y*scale)))void receive(paths);
- },false);
  let fallback;
  input.addEventListener('keydown',e=>{
   if(e.isComposing||e.altKey||!commandKey(e)||!(e.code==='KeyV'||e.key.toLowerCase()==='v'))return;
@@ -216,5 +197,5 @@ export function setupTransfer({panel,input,api,active,attach,draggedFile,status,
   }catch(error){if(s===active())report(s,error);}
   finally{button.disabled=false;}
  });
- return {tabDrop,clear:()=>highlight(false)};
+ return {tabDrop,externalDrop,clear:()=>highlight(false)};
 }

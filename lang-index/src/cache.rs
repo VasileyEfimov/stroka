@@ -1,15 +1,26 @@
+mod names;
+
 use crate::{
     Result, atomic,
     model::{FileSymbols, Language, MAX_SYMBOLS, safe_path},
-    workspace::{Stamp, excluded, open_regular},
+    workspace::{Stamp, excluded, open_regular, source},
 };
 use cap_fs_ext::{DirExt, MetadataExt};
 use cap_std::fs::{Dir, File, OpenOptions};
+use names::Names;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 
-const VERSION: u8 = 2;
+// Версия 3 добавляет лямбды Java и абстрактные объявления Python.
+// Обновление формата не должно заставлять разбирать все остальные языки.
+fn version(language: Language) -> u8 {
+    if matches!(language, Language::Java | Language::Python) {
+        3
+    } else {
+        2
+    }
+}
 const MAX_ROW: u64 = 32 * 1024 * 1024;
 
 // Имя берём только из реестра языков. Старый общий снимок и чужие файлы
@@ -57,6 +68,10 @@ struct Header {
     count: usize,
     bytes: usize,
     skipped: bool,
+    // У старых записей нет фильтра. Их по-прежнему можно проверить
+    // по исходнику, не принуждая к полной переиндексации пространства.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    names: Option<Names>,
 }
 
 pub(crate) struct Snapshot {
@@ -95,7 +110,7 @@ impl Snapshot {
         let header: Header =
             serde_json::from_slice(&self.buffer).map_err(|_| "повреждён заголовок индекса")?;
         self.position += size as u64;
-        if header.version != VERSION
+        if header.version != version(self.language)
             || self.buffer.last() != Some(&b'\n')
             || header.count > MAX_SYMBOLS
             || header.bytes == 0
@@ -184,9 +199,63 @@ pub(crate) fn visit(
     root: &Dir,
     language: Option<Language>,
     include: impl Fn(&str) -> bool,
-    needle: &str,
-    ignore_case: bool,
+    accept_row: impl Fn(&str) -> bool,
     mut visitor: impl FnMut(String, FileSymbols) -> bool,
+) -> Result<()> {
+    snapshots(root, language, |snapshot| {
+        while let Some(header) = snapshot.header()? {
+            if header.count == 0 || !include(&header.path) {
+                snapshot.skip(header.bytes)?;
+                continue;
+            }
+            let row = std::str::from_utf8(snapshot.read(header.bytes)?)?;
+            if !accept_row(row) {
+                continue;
+            }
+            let symbols: FileSymbols =
+                serde_json::from_str(row).map_err(|_| "повреждён индекс, обновите его")?;
+            if symbols.entries.len() != header.count {
+                return Err("повреждён список символов".into());
+            }
+            if !visitor(header.path, symbols) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    })
+}
+
+// Файл из одних вызовов может не содержать объявлений. Перечень путей
+// берём из снимка даже при count == 0. Сверяем метаданные и не открываем
+// подменённые ссылки тем же способом, что при построении индекса.
+pub(crate) fn sources(
+    root: &Dir,
+    language: Language,
+    name: &str,
+    include: impl Fn(&str) -> bool,
+    mut visitor: impl FnMut(&str, &str) -> Result<bool>,
+) -> Result<()> {
+    snapshots(root, Some(language), |snapshot| {
+        while let Some(header) = snapshot.header()? {
+            snapshot.skip(header.bytes)?;
+            if !header.skipped
+                && include(&header.path)
+                && header.names.is_none_or(|names| names.may_contain(name))
+                && let Ok(text) = source(root, &header.path, header.stamp)
+                && text.contains(name)
+                && !visitor(&header.path, &text)?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    })
+}
+
+fn snapshots(
+    root: &Dir,
+    language: Option<Language>,
+    mut visit: impl FnMut(&mut Snapshot) -> Result<bool>,
 ) -> Result<()> {
     let dir = match cache_dir(root, false) {
         Ok(d) => d,
@@ -200,26 +269,8 @@ pub(crate) fn visit(
         let Some(mut snapshot) = Snapshot::open(&dir, candidate)? else {
             continue;
         };
-        while let Some(header) = snapshot.header()? {
-            if header.count == 0 || !include(&header.path) {
-                snapshot.skip(header.bytes)?;
-                continue;
-            }
-            let row = std::str::from_utf8(snapshot.read(header.bytes)?)?;
-            if !needle.is_empty()
-                && !row.contains(needle)
-                && !(ignore_case && row.to_lowercase().contains(needle))
-            {
-                continue;
-            }
-            let symbols: FileSymbols =
-                serde_json::from_str(row).map_err(|_| "повреждён индекс, обновите его")?;
-            if symbols.entries.len() != header.count {
-                return Err("повреждён список символов".into());
-            }
-            if !visitor(header.path, symbols) {
-                return Ok(());
-            }
+        if !visit(&mut snapshot)? {
+            break;
         }
     }
     Ok(())
@@ -238,15 +289,18 @@ pub(crate) fn write_record(
     buf: &mut Vec<u8>,
     path: String,
     stamp: Stamp,
-    symbols: Option<FileSymbols>,
+    parsed: Option<(FileSymbols, String)>,
 ) -> Result<Option<usize>> {
     buf.clear();
     let mut count = 0;
-    if let Some(symbols) = symbols {
+    let mut names = None;
+    if let Some((symbols, text)) = parsed {
         count = symbols.entries.len();
         serde_json::to_writer(&mut *buf, &symbols)?;
         if buf.len() as u64 >= MAX_ROW {
             buf.clear();
+        } else {
+            names = Some(Names::from_source(&text));
         }
     }
     let skipped = buf.is_empty();
@@ -258,12 +312,13 @@ pub(crate) fn write_record(
     serde_json::to_writer(
         &mut *writer,
         &Header {
-            version: VERSION,
+            version: version(Language::from_path(&path).ok_or("неизвестный язык снимка")?),
             path,
             stamp,
             count,
             bytes: buf.len(),
             skipped,
+            names,
         },
     )?;
     writer.write_all(b"\n")?;

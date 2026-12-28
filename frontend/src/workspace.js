@@ -3,6 +3,8 @@ import {ui} from './ide-zoom.js';
 import {commandKey} from './command-key.js';
 import {projectSync} from './git-projects.js';
 import { workspacePicker } from './workspace-picker.js';
+import {fileSelection} from './workspace-selection.js';
+import {workspaceBatch} from './workspace-batch.js';
 import { windowTree } from './workspace-list.js';
 import { workspaceMinimap } from './workspace-minimap.js';
 import { transientFolders } from './workspace-transient.js';
@@ -127,13 +129,18 @@ function fileStatus(changes,path){
  return changes.get('./');
 }
 
-export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify,workspaceGit,rollbackFile,switchWorkspace,hasLooseTabs,transfer,deleted,moved,checkDestination,changed,message,dirtyPaths=()=>[]}) {
+export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify,workspaceGit,rollbackFile,switchWorkspace,hasLooseTabs,transfer,deleted,moved,checkDestination,prepareFileChanges,changed,message,dirtyPaths=()=>[]}) {
  let state=null,roots=[],working=false,refreshing=false,timer=null,stopped=false;
  const transient=transientFolders(()=>controller.refresh());
- let dragged=null,copyAtStart=false,clipboard=null,selected='',rows=new Map();
+ let dragged=null,draggedNodes=[],copyAtStart=false,clipboard=null,selected='',rows=new Map();
+ const selection=fileSelection();
+ const mac=/^Mac/.test(navigator.platform);
+ const modified=e=>e.shiftKey||(mac?e.metaKey:e.ctrlKey);
+ const copyKey=e=>mac?e.altKey:e.ctrlKey;
+ let pointerFocus=null,restoringFocus=false;
  // WebKitGTK может повторить Ctrl предыдущего переноса в dragover и drop
  // даже после keyup. На Linux достоверное состояние есть в dragstart.
- const dragCopy=e=>/^Linux/.test(navigator.platform)?copyAtStart:e.ctrlKey||e.metaKey;
+ const dragCopy=e=>/^Linux/.test(navigator.platform)?copyAtStart:copyKey(e)||mac&&copyAtStart;
  // В пространстве Stroka дерево уже загружено полностью и изначально
  // раскрыто. Храним только свёрнутые пути, включая строки за краем экрана.
  const folds=new Map();
@@ -315,11 +322,40 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
    }
   }
  }
- function select(path){
-  rows.get(selected)?.row?.classList.remove('selected');
+ function paintSelection(row){
+  const active=selection.paths.has(row.dataset.path);
+  row.classList.toggle('selected',active);
+  if(row.classList.contains('tree-file'))row.setAttribute('aria-selected',String(active));
+ }
+ function paintSelected(path){
   selected=path;
-  rows.get(path)?.row?.classList.add('selected');
+  // Перекрашиваем только смонтированные строки, даже при Shift на тысячи файлов.
+  panel.querySelectorAll('.workspace-tree [data-path]').forEach(paintSelection);
   minimap?.select(path);
+ }
+ function select(path){
+  selection.single(path);
+  paintSelected(path);
+ }
+ function available(path){
+  const entry=rows.get(path);
+  if(!entry?.node||entry.node.directory||entry.node.blocked)return false;
+  return list?entry.visible:!!entry.row&&!entry.row.closest('details:not([open])');
+ }
+ function selectFiles(event,node){
+  const path=node.path;
+  const eligible=key=>available(key)&&inTrash(rows.get(key).node)===inTrash(node);
+  const old=selection.paths.values().next().value;
+  if(old&&!eligible(old))selection.single('');
+  selection.change(path,event.shiftKey,!event.shiftKey||commandKey(event),eligible,rows.keys());
+  paintSelected(selection.paths.has(path)?path:[...selection.paths].at(-1)||'');
+ }
+ function group(node){
+  if(!node||!selection.paths.has(node.path)||selection.paths.size<2)return [node];
+  return Array.from(selection.paths,path=>rows.get(path).node);
+ }
+ function endDrag(){
+  dragged=null;draggedNodes=[];clearDrop();
  }
  function clearClipboard(){
   rows.get(clipboard?.node.path)?.row?.classList.remove('workspace-cut');
@@ -328,8 +364,11 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
  document.addEventListener('pointerdown',e=>{if(!e.target.closest('.workspace-context,.workspace-picker'))closeMenu();});
  document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
-   closeMenu();dragged=null;clearDrop();
-   if(!document.querySelector('dialog[open]'))clearClipboard();
+   closeMenu();endDrag();
+   if(!document.querySelector('dialog[open]')){
+    clearClipboard();
+    if(selection.paths.size>1&&panel.contains(document.activeElement))select('');
+   }
   }
  });
  const choose=(title,value='',file=false)=>new Promise(resolve=>{
@@ -366,7 +405,7 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   closeMenu();
   if(reset){
    clearTimeout(timer);
-   statuses=new Map();clearClipboard();selected='';dragged=null;
+   statuses=new Map();clearClipboard();selected='';selection.single('');endDrag();
    closed=value.plain?new Set():loadClosed(value.root);
    rememberRoot(value);
   }
@@ -503,20 +542,54 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   inspect(node.path,rel);if(!copy){clearClipboard();await finish(dest);}
   await reveal(parent);
  }
- async function selectDestination(node){
+ const batch=workspaceBatch({api,root:()=>state.root,apply,inspect,reveal,absolute,checkDestination,prepareFileChanges,clearClipboard,choose,confirm});
+ let externalRow=null;
+ function clearExternalDrop(){
+  externalRow?.classList.remove('workspace-drop');
+  externalRow=null;
+ }
+ function externalDrop(el,paths){
+  if(!state||working||dragged||stopped||!el||!panel.contains(el)||panel.hidden||
+     !el.closest('.workspace-tree,.workspace-root')||el.closest('.git-missing')){
+   clearExternalDrop();return false;
+  }
+  const row=el.closest('[data-path]');
+  const node=rows.get(row?.dataset.path)?.node;
+  if(node?.blocked||trash(node)||inTrash(node)){clearExternalDrop();return false;}
+  const parent=target(node);
+  if(paths){
+   // GTK также может сообщить URI исходника при внутреннем жесте.
+   // Сам перенос дерева обрабатывает dragstart/drop по относительным путям.
+   const sources=[...new Set(paths.filter(path=>path&&!belongs(state.root,path)))];
+   if(sources.length)operation(()=>batch.importFiles(sources,parent));
+  }else{
+   const next=rows.get(parent)?.row||row;
+   if(next!==externalRow){
+    clearExternalDrop();
+    externalRow=next;
+    externalRow?.classList.add('workspace-drop');
+   }
+  }
+  return true;
+ }
+ panel.addEventListener('dragleave',event=>{
+  if(!panel.contains(event.relatedTarget))clearExternalDrop();
+ });
+ async function selectDestination(node,files=[node]){
   const choices=[['',t('Корень пространства')]];
   for(const {node:n} of rows.values()){
    if(n?.directory&&!n.blocked&&!trash(n)&&!inTrash(n)&&!inside(n.path,node.path))choices.push([n.path,n.path]);
   }
-  const title=t('Куда переместить «{0}»',node.name);
+  const title=files.length>1?t('Переместить')+' ('+files.length+')':t('Куда переместить «{0}»',node.name);
   const select=element('select');select.setAttribute('aria-label',title);
   for(const [path,label] of choices){
-   if(path===parentOf(node.path))continue;
+   if(files.length===1&&path===parentOf(node.path))continue;
    const option=element('option','',label);option.value=path;select.append(option);
   }
   select.disabled=!select.options.length;
   const dest=await chooseFrom(title,select,t('Переместить'));
-  if(dest!==null)await relocate(node,dest);
+  if(dest===null)return;
+  if(files.length>1)await batch.relocate(files,dest,false);else await relocate(node,dest);
  }
  function copyToClipboard(node,cut){
   clearClipboard();clipboard={node,cut};
@@ -531,7 +604,8 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
    });
   }
  }
- async function remove(node){
+ async function remove(node,files=group(node)){
+  if(files.length>1)return batch.remove(files,inTrash(node),state.plain);
   const purge=inTrash(node);
   const nonempty=node.directory&&node.children?.length;
   if(state.plain||purge||nonempty){
@@ -564,7 +638,10 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   if(working||dragged)return;
   const owner=state;
   if(node?.blocked){message(node.warning||t('Ссылки и специальные файлы недоступны.'));return;}
-  if(!onlySpaces){select(node?.path||'');inspect(node?.path);}
+  if(!onlySpaces){
+   if(!selection.paths.has(node?.path))select(node?.path||'');
+   inspect(node?.path);
+  }
   const popup=element('div','workspace-context');popup.setAttribute('role','menu');document.body.append(popup);
   const add=(label,task,shortcut='',group=popup)=>{
    const button=element('button','',label);button.setAttribute('role','menuitem');
@@ -602,7 +679,12 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
     position();
    }catch(error){if(popup.isConnected&&state===owner)message(tError(error));}
   }
-  if(!onlySpaces&&state){
+  const files=group(node);
+  const removeKey=mac?'⌘⌫':'Del';
+  if(files.length>1){
+   add(t('Переместить'),()=>selectDestination(node,files));
+   add(t('Удалить'),()=>remove(node,files),removeKey);
+  }else if(!onlySpaces&&state){
    if(!node||node.directory&&!trash(node)&&!inTrash(node)){
     const parent=node?.path||'';
     add(t('Создать файл'),()=>create(parent,'file'));
@@ -629,7 +711,7 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
     divide();
     if(!inTrash(node))add(t('Переименовать'),()=>rename(node),'F2');
     if(node.path.includes('/')||state.plain||!node.directory)add(t('Переместить'),()=>selectDestination(node));
-    add(t('Удалить'),()=>remove(node),'Del');
+    add(t('Удалить'),()=>remove(node),removeKey);
     const item=inTrash(node)&&state.trash?.find(item=>inside(node.path,'Корзина/'+item.id));
     if(item)add(t('Восстановить'),async()=>{apply(await api().WorkspaceChange('restore-node',node.path,''));inspect(node.path);});
    }
@@ -647,10 +729,18 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   const path=node?.path||'';
   if(node)rows.get(path).row=row;else rows.set('',{row,node});
   row.dataset.path=path;
-  if(selected&&path===selected)row.classList.add('selected');
+  paintSelection(row);
   if(clipboard?.cut&&clipboard.node.path===path)row.classList.add('workspace-cut');
   row.oncontextmenu=e=>context(e,node);
-  row.onfocus=()=>select(path);
+  // Фокус от нажатия кнопки мыши приходит раньше click, contextmenu
+  // и dragstart. Не сбрасываем им диапазон и точку отсчёта Shift.
+  row.onmousedown=()=>{
+   pointerFocus=row;
+   setTimeout(()=>{if(pointerFocus===row)pointerFocus=null;},0);
+  };
+  row.onfocus=()=>{
+   if(!restoringFocus&&pointerFocus!==row)select(path);
+  };
   row.onkeyup=e=>{if(e.key==='Tab')inspect(path);};
   row.onkeydown=e=>{
    if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){context(e,node);return;}
@@ -658,12 +748,20 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
    if(working||node?.blocked||e.altKey||e.isComposing||e.shiftKey||!ctrl&&(e.metaKey||e.ctrlKey))return;
    const key=e.code?.startsWith('Key')?e.code.slice(3).toLowerCase():e.key.toLowerCase();
    let task;
+   const multi=selection.paths.size>1;
+   if(multi&&(ctrl&&['c','x','v'].includes(key)||e.key==='F2')){
+    e.preventDefault();e.stopPropagation();return;
+   }
    if(ctrl&&['c','x'].includes(key)&&!protectedNode(node)&&!inTrash(node)){
     e.preventDefault();e.stopPropagation();copyToClipboard(node,key==='x');return;
    }
    if(ctrl&&key==='v'&&clipboard&&!trash(node)&&!inTrash(node))task=()=>relocate(clipboard.node,target(node),!clipboard.cut);
    if(!ctrl&&e.key==='F2'&&!protectedNode(node)&&!inTrash(node))task=()=>rename(node);
-   if(!ctrl&&e.key==='Delete'&&!protectedNode(node))task=()=>remove(node);
+   if((!ctrl&&e.key==='Delete'||mac&&e.metaKey&&e.key==='Backspace')&&!protectedNode(node)){
+    // После Ctrl по уже выбранному файлу фокус остаётся на снятой строке.
+    const current=selection.paths.has(path)?node:rows.get(selected)?.node;
+    if(!protectedNode(current))task=()=>remove(current);
+   }
    if(!ctrl&&e.key.startsWith('Arrow'))queueMicrotask(()=>inspect(selected));
    if(!ctrl&&['ArrowUp','ArrowDown'].includes(e.key)){
     e.preventDefault();
@@ -683,17 +781,19 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   row.draggable=!protectedNode(node);
   row.ondragstart=e=>{
    if(working||!row.draggable){e.preventDefault?.();return;}
+   if(!selection.paths.has(path))select(path);
+   draggedNodes=group(node);
    if(!node.directory&&!inTrash(node)){
     e.dataTransfer.effectAllowed='copy';
-    e.dataTransfer.setData('text/uri-list',fileURI(absolute(node)));
+    e.dataTransfer.setData('text/uri-list',draggedNodes.map(file=>fileURI(absolute(file))).join('\r\n'));
    }else{
     e.dataTransfer.effectAllowed='copyMove';
     e.dataTransfer.setData('text/plain',path);
    }
-   copyAtStart=!!(e.ctrlKey||e.metaKey);
+   copyAtStart=!!copyKey(e);
    dragged=node;
   };
-  row.ondragend=()=>{dragged=null;clearDrop();};
+  row.ondragend=endDrag;
   if(node&&!node.directory)return;
   row.ondragover=e=>{
    if(!dragged)return;
@@ -701,22 +801,25 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
    if(inside(path,dragged.path)||inTrash(node))return;
    const copy=dragCopy(e);
    const reorder=managed()&&node&&dragged.directory&&!copy&&!dragged.path.includes('/')&&!path.includes('/')&&path!=='Общее';
-   if(copy&&(trash(node)||inTrash(dragged)))return;
+   if(trash(node)&&inTrash(dragged)||copy&&(trash(node)||inTrash(dragged)))return;
    e.preventDefault();row.classList.add(reorder?'workspace-insert':'workspace-drop');
    // Системе разрешено только копирование файла. Внутреннюю операцию
-   // выбирает само дерево по состоянию Ctrl/Cmd.
+   // выбирает само дерево по состоянию Ctrl/Option.
    if(e.dataTransfer)e.dataTransfer.dropEffect=copy||e.dataTransfer.effectAllowed==='copy'?'copy':'move';
   };
   row.ondragleave=()=>row.classList.remove('workspace-drop','workspace-insert');
   row.ondrop=e=>{
+   // В WebView2 Wails получает внешние File на этапе всплытия до window.
+   if(!dragged)return;
    e.preventDefault();e.stopPropagation();
-   const source=dragged;dragged=null;
+   const source=dragged,files=draggedNodes,copy=dragCopy(e);
    const reorder=row.classList.contains('workspace-insert'),accepted=reorder||row.classList.contains('workspace-drop');
-   clearDrop();if(!source||!accepted)return;
+   endDrag();if(!source||!accepted)return;
    operation(async()=>{
     if(reorder)apply(await api().WorkspaceChange('reorder',source.path,path));
-    else if(trash(node))await remove(source);
-    else await relocate(source,path,dragCopy(e));
+    else if(trash(node))await remove(source,files);
+    else if(files.length>1)await batch.relocate(files,path,copy);
+    else await relocate(source,path,copy);
    });
   };
  }
@@ -749,7 +852,7 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
     else if(state)operation(async()=>{
      await switchWorkspace('');
      clearTimeout(timer);transient.reset();
-     clearClipboard();closed=new Set();selected='';dragged=null;state=null;render();changed(null);
+     clearClipboard();closed=new Set();selected='';selection.single('');endDrag();state=null;render();changed(null);
     });
    },path=>operation(async()=>{
     if(!api()?.WorkspaceOpenWindow)throw Error(t('Новое окно доступно в настольном приложении Stroka.'));
@@ -769,7 +872,7 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   const title=element('div','workspace-current');
   const name=normal(state.root).split('/').filter(Boolean).pop()||state.root;
   const root=element('div','workspace-root workspace-path',name);root.dataset.hint=state.root;root.tabIndex=0;
-  title.append(root);bindRow(root,null);root.onclick=()=>inspect('');
+  title.append(root);bindRow(root,null);root.onclick=()=>{select('');inspect('');};
   for(const [icon,label,kind] of [['file',t('Создать файл'),'file'],['folder',t('Создать каталог'),'directory']]){
    tool(title,icon,label,()=>createAtSelection(kind));
   }
@@ -779,22 +882,29 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   }));
   panel.append(title);
   const body=element('div','workspace-tree-pane');panel.append(body);
-  const tree=element('div','workspace-tree');tree.id='workspace-tree';tree.setAttribute('role','tree');body.append(tree);
+  const tree=element('div','workspace-tree');tree.id='workspace-tree';tree.setAttribute('role','tree');tree.setAttribute('aria-multiselectable','true');body.append(tree);
   tree.oncontextmenu=e=>context(e,null);
+  const blank=e=>e.target===tree||e.target.classList.contains('workspace-list');
+  tree.onclick=e=>{if(blank(e))select('');};
+  tree.ondragover=e=>{if(blank(e))root.ondragover(e);};
+  tree.ondragleave=e=>{if(blank(e))root.ondragleave(e);};
+  tree.ondrop=e=>{if(blank(e)&&dragged)root.ondrop(e);};
   gitRoots=[''];rootMarker=false;
-  function index(nodes,depth){
+  const expanded=node=>state.plain?!!node.expanded:!closed.has(node.path);
+  function index(nodes,depth,visible){
    for(const node of nodes||[]){
-    rows.set(node.path,{node,depth,row:null});
+    rows.set(node.path,{node,depth,visible,row:null});
     if(node.name==='.git'&&!node.blocked){
      if(parentOf(node.path))gitRoots.push(parentOf(node.path));else rootMarker=true;
     }
-    if(node.children)index(node.children,depth+1);
+    if(node.children)index(node.children,depth+1,visible&&expanded(node));
    }
   }
-  index(state.nodes,0);
+  index(state.nodes,0,true);
+  selection.trim(path=>rows.get(path)?.visible&&!rows.get(path).node.blocked);
+  if(!selection.paths.has(selected))selected=selection.paths.values().next().value||'';
   dirty=new Set(dirtyPaths().map(normal));
   const missing=missingFiles();
-  const expanded=node=>state.plain?!!node.expanded:!closed.has(node.path);
   function createRow({node,deleted}){
    if(deleted){
     const row=element('button','tree-file git-missing',node.name);
@@ -838,7 +948,17 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
    const root=state.root;
    let firstClick;
    row.onclick=event=>{
-    if(event.detail>1||root!==state?.root)return;
+    if(root!==state?.root)return;
+    if(modified(event)){
+     event.preventDefault();
+     firstClick=null;
+     if(!node.blocked){
+      selectFiles(event,node);inspect(node.path);
+      pointerFocus=row;row.focus({preventScroll:true});pointerFocus=null;
+     }
+     return;
+    }
+    if(event.detail>1)return;
     select(node.path);
     if(node.blocked){message(node.warning||t('Ссылки и специальные файлы недоступны.'));return;}
     if(inTrash(node)){inspect(node.path);return;}
@@ -848,11 +968,11 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
     firstClick=request;
     request.done=operation(async()=>{
      request.external=await open(absolute(node),node.path,false,root)===false;
-     inspect(node.path);row.focus();
+     inspect(node.path);if(selected===node.path)row.focus();
     });
    };
    row.ondblclick=async event=>{
-    if(event.button!==0||node.blocked||inTrash(node)||!api()?.WorkspaceTreeFile)return;
+    if(event.button!==0||modified(event)||node.blocked||inTrash(node)||!api()?.WorkspaceTreeFile)return;
     const request=firstClick;
     if(request){
      await request.done;
@@ -889,13 +1009,14 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   }
   append(state.nodes,tree,'',0);
   if(items)list=windowTree(tree,items,createRow,node=>node===dragged,scroll[0]);
-  if(!rows.has(selected))selected='';
   if(items?items.length:tree.childElementCount){
    minimap=workspaceMinimap(tree,{items,list,rows,expanded,fileTone,coloredIndices,selected,visible:mapVisible});
    if(mapFocused)minimap.focus();
   }
   tree.scrollTop=scroll[0];tree.scrollLeft=scroll[1];
+  restoringFocus=true;
   if(focus!==undefined&&!list?.focus(focus))(rows.get(focus)?.row||root).focus({preventScroll:true});
+  restoringFocus=false;
   if(refresh&&!projects)void refreshGit();
  }
  render();
@@ -921,7 +1042,8 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
  const controller={
   projects,
   root:()=>state?.root||'',
-  draggedFile:()=>dragged&&!dragged.directory&&!inTrash(dragged)?joinWorkspace(state.root,dragged.path):'',
+  draggedFiles:()=>dragged&&!dragged.directory&&!inTrash(dragged)?draggedNodes.map(absolute):[],
+  externalDrop,clearExternalDrop,
   refreshDirty,refreshGit,trackTabs,gitStatus,
   reloadTree,
   setMinimapVisible(visible){mapVisible=visible;minimap?.visible(visible);},

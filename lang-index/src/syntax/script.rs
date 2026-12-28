@@ -81,11 +81,48 @@ fn lua(unit: &mut Unit<'_>, node: Node<'_>) -> bool {
     false
 }
 
+// В Python тело абстрактного метода может содержать реализацию.
+// Признаком контракта служит декоратор, а не pass или многоточие.
+fn abstract_method(node: Node<'_>, src: &str) -> bool {
+    node.kind() == "decorated_definition"
+        && has(node, "function_definition")
+        && node
+            .named_children(&mut node.walk())
+            .filter(|n| n.kind() == "decorator")
+            .filter_map(|n| n.named_child(0))
+            .any(|n| matches!(raw(n, src), "abstractmethod" | "abc.abstractmethod"))
+}
+
+fn python_abstract(node: Node<'_>, src: &str) -> bool {
+    match node.kind() {
+        "function_definition" => node.parent().is_some_and(|p| abstract_method(p, src)),
+        "class_definition" => field(node, "body").is_some_and(|body| {
+            body.named_children(&mut body.walk())
+                .any(|n| abstract_method(n, src))
+        }),
+        _ => false,
+    }
+}
+
 pub(super) fn visit(unit: &mut Unit<'_>, node: Node<'_>) -> bool {
     if unit.lang == Language::Lua {
         return lua(unit, node);
     }
     let src = unit.text;
+    if unit.lang == Language::Python
+        && node.kind() == "import_from_statement"
+        && field(node, "module_name").is_some_and(|n| raw(n, src) == "abc")
+    {
+        for item in node.children_by_field_name("name", &mut node.walk()) {
+            if raw(field(item, "name").unwrap_or(item), src) == "ABC" {
+                unit.imports.insert(
+                    limited(raw(field(item, "alias").unwrap_or(item), src)),
+                    "abc.ABC".into(),
+                );
+            }
+        }
+        return false;
+    }
     let kind = match node.kind() {
         "class_definition" | "class" | "class_declaration" => "class",
         "module" if unit.lang == Language::Ruby => "module",
@@ -123,11 +160,21 @@ pub(super) fn visit(unit: &mut Unit<'_>, node: Node<'_>) -> bool {
     let is_type = matches!(kind, "interface" | "class" | "module" | "enum");
     let concrete = kind != "interface"
         && !has(node, "abstract_modifier")
+        && !(unit.lang == Language::Python && python_abstract(node, src))
         && !(unit.lang == Language::Php && kind == "method" && field(node, "body").is_none());
     let python = unit.lang == Language::Python;
+    let mut parents = if is_type {
+        bases(node, src)
+    } else {
+        Vec::new()
+    };
+    if python {
+        // abc.ABC отмечает абстрактный класс, но не объявляет его методы.
+        parents.retain(|name| !unit.imports.contains_key(name) && name != "object");
+    }
     if let Some(d) = unit.emit(node, name, kind, owner, concrete) {
         if is_type {
-            d.bases = bases(node, src);
+            d.bases = parents;
         } else if matches!(kind, "variable" | "const" | "field") {
             d.symbol.signature = d.symbol.name.clone();
             if let Some(ty) = field(node, "type") {

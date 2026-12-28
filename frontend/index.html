@@ -1,2 +1,34 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: http://wails.localhost wails:; object-src 'none'; base-uri 'none'"><title>Stroka</title></head><body><div id="app"></div><script type="module" src="/src/main.js"></script></body></html>
+<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: http://wails.localhost wails:; object-src 'none'; base-uri 'none'"><title>Stroka</title>
+<style>
+ #startup-splash {
+  position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;
+  margin:0;padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none;
+  background:#505155;
+  overflow:hidden;cursor:pointer;user-select:none;
+ }
+ #startup-splash img {
+  grid-area:1/1;display:block;width:min(960px,92vw,152vh);max-width:100%;aspect-ratio:16/9;
+  background:#000;border-radius:14px;
+  box-shadow:0 0 0 1px #ffffff12,0 30px 75px 14px #000a,0 0 120px 25px #0005;
+ }
+ #startup-splash img+img {box-shadow:none;background:transparent;animation:startup-title 400ms 3250ms ease-in-out both}
+ @keyframes startup-title {from{opacity:0}to{opacity:1}}
+ #startup-splash::backdrop {background:transparent}
+ #startup-splash.leaving {animation:startup-fade 260ms ease-in both}
+ #startup-splash.leaving::after {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse at center,#eafff8,transparent 73%);
+  animation:startup-glow 220ms ease-out both;
+ }
+ @keyframes startup-glow {0%,100%{opacity:0}35%{opacity:.28}}
+ @keyframes startup-fade {0%,32%{opacity:1}100%{opacity:0}}
+ @media (prefers-reduced-motion:reduce) {
+  #startup-splash.leaving,#startup-splash.leaving::after {animation:none;content:none}
+ }
+</style></head>
+<body>
+ <div id="app"></div>
+ <script src="/startup.js"></script>
+ <script type="module" src="/src/main.js"></script>
+</body></html>

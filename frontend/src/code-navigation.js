@@ -5,11 +5,12 @@ import {commandKey} from './command-key.js';
 import {belongs,joinWorkspace} from './workspace.js';
 import {symbolPicker} from './code-symbols.js';
 import {setupCodeHover} from './code-hover.js';
+import {setupCodeContext} from './code-context.js';
 import {setupInterfaceGutter} from './interface-gutter.js';
 
 const modes={
- codeOutline:'outline',codeSymbols:'search',codeDefinition:'definition',
- codeImplementation:'implementation',codeBack:'back',codeForward:'forward',
+ codeOutline:'outline',codeSymbols:'search',codeDefinition:'definition',codeUsages:'usages',
+ codeImplementation:'implementation',codeParent:'parent',codeBack:'back',codeForward:'forward',
 };
 const supported=path=>!!analysisLanguage(path)&&
  !/[:\\\0]/.test(path)&&!path.split('/').some(part=>!part||['.','..','.git','.stroka'].includes(part.toLowerCase()));
@@ -60,7 +61,7 @@ function shortcut(event){
  }
 }
 
-export function setupCodeNavigation({api,pane,root,active,tabs,views,blocked,position,show,notify}){
+export function setupCodeNavigation({api,pane,root,active,tabs,views,blocked,position,show,notify,editActions}){
  // Объект расположения вкладок свой для каждого пространства и окна.
  // В историю кладём только координаты, без ссылок на вкладки и их текст.
  const histories=new WeakMap();
@@ -73,7 +74,7 @@ export function setupCodeNavigation({api,pane,root,active,tabs,views,blocked,pos
  const gutter=setupInterfaceGutter({
   pane,root,active,filename:path=>analysisEnabled()&&relative(root(),path),
   read:doc=>api().CodeNavigate(doc.root,request(doc,[],'')),
-  navigate:(offset,subject)=>command('codeImplementation',offset,subject),
+  navigate:(direction,offset,subject)=>command(direction==='up'?'codeParent':'codeImplementation',offset,subject),
  });
  function reset(){
   hover.reset();
@@ -134,7 +135,7 @@ export function setupCodeNavigation({api,pane,root,active,tabs,views,blocked,pos
   if(!valid(id))return;
   const {kind}=source;
   try{
-   const filter=kind==='search'||kind==='outline'?picker.filter.trim():'';
+   const filter=kind==='search'||kind==='outline'||kind==='usages'?picker.filter.trim():'';
    const result=await api().CodeNavigate(source.root,request(source,tabs(),filter));
    if(!valid(id))return;
    if(!picker.open){
@@ -211,13 +212,15 @@ export function setupCodeNavigation({api,pane,root,active,tabs,views,blocked,pos
   source={root:space,tab,path:tab.path,text:tab.text,view,offset:offset??view.start,kind,subject,check:0};
   if(kind==='back'||kind==='forward')void visit();
   else{
-   if(kind==='search'||kind==='outline'){picker.show(kind);void checkIndex();}
+   if(kind==='search'||kind==='outline'||kind==='usages'){picker.show(kind,subject);void checkIndex();}
    query(0);
   }
   return true;
  }
 
  function inSource(event){return event.target.closest?.('#editor,.se-document')&&relative(root(),active()?.path);}
+ setupCodeContext({pane,active,position,navigate:command,editActions,
+  enabled:event=>allowed()&&!picker.open&&inSource(event)});
  document.addEventListener('keydown',event=>{
   const name=shortcut(event);
   if(!name||event.isComposing||event.defaultPrevented||!allowed()||picker.open)return;

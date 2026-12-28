@@ -13,7 +13,7 @@ import (
 func TestClientActivity(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var emitted int
-		m := New(1, func(int) (map[int]Process, bool) { return processes(), false },
+		m := New(1, func(int) (map[int]Process, bool) { return processes(), false }, nil,
 			func() map[int]int { return map[int]int{4: 2} }, func(int, *Point) { emitted++ })
 		defer m.Close()
 		if m.ClientStarted("mongo") != nil {

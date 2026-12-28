@@ -30,7 +30,7 @@ func (c *Commands) MemoryLimits() usecase.MemorySettings {
 	return c.app.memory.Settings()
 }
 
-func (a *App) ConfigureDiagnostics(source diagnostics.Source) {
+func (a *App) ConfigureDiagnostics(source diagnostics.Source, gpu diagnostics.GPUFactory) {
 	a.diagnostics = diagnostics.New(os.Getpid(), func(pid int) (map[int]diagnostics.Process, bool) {
 		all, partial := source(pid)
 		if a.agents != nil {
@@ -44,7 +44,7 @@ func (a *App) ConfigureDiagnostics(source diagnostics.Source) {
 			}
 		}
 		return all, partial
-	}, func() map[int]int {
+	}, gpu, func() map[int]int {
 		if a.terminals == nil {
 			return nil
 		}

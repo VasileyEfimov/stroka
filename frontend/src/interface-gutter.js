@@ -6,31 +6,42 @@ import './interface-gutter.css';
 
 const icon='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v11m-4.5-4.6L8 13.5l4.5-4.6"/></svg>';
 
-// Стрелки показывают объявления из текущей редакции файла. За реализациями
-// идём в индекс только по щелчку, независимо от количества строк в окне.
+const kinds=new Set(['interface','method','class','struct','enum','record','type','lambda']);
+const action=direction=>direction==='up'?t('Перейти к базовому объявлению'):t('Найти реализации');
+const subject=entry=>entry.kind==='lambda'?'λ '+(entry.signature||entry.name):
+ [entry.owner,entry.name].filter(Boolean).join('.');
+
+// В строке могут быть несколько имён, а у каждого — одно или оба направления.
+// Индекс нужен только при переходе. Прокрутка использует готовую карту строк.
 export function setupInterfaceGutter({pane,root,active,filename,read,navigate}){
  let cache=new WeakMap(),current=null,timer,menu;
 
- function mark(node,number){
-  const entries=current?.lines?.get(number);
-  const old=node.lastElementChild;
-  if(old?.classList.contains('implementation-link')){
-   if(old.entries===entries)return;
-   old.remove();
-  }
-  if(!entries)return;
+ function append(node,links,direction){
+  const entries=links[direction];
+  if(!entries.length)return;
   const button=document.createElement('button');
   button.type='button';
   button.tabIndex=-1;
   button.className='implementation-link';
-  button.entries=entries;
-  const first=entries[0];
-  const label=entries.length>1?t('Найти реализации'):
-   t('Найти реализации')+' · '+[first.owner,first.name].filter(Boolean).join('.');
+  if(links.up.length&&links.down.length)button.classList.add('paired');
+  button.dataset.direction=direction;
+  button.links=links;
+  const label=entries.length>1?action(direction):action(direction)+' · '+subject(entries[0]);
   button.setAttribute('aria-label',label);
   button.dataset.hint=label;
   button.innerHTML=icon;
   node.append(button);
+ }
+
+ function mark(node,number){
+  const links=current?.lines?.get(number);
+  while(node.lastElementChild?.classList.contains('implementation-link')){
+   if(node.lastElementChild.links===links)return;
+   node.lastElementChild.remove();
+  }
+  if(!links)return;
+  append(node,links,'up');
+  append(node,links,'down');
  }
 
  function repaint(){
@@ -49,13 +60,16 @@ export function setupInterfaceGutter({pane,root,active,filename,read,navigate}){
    const {items}=await read(doc);
    if(!valid(doc))return;
    const lines=new Map();
-   for(const {path,line,kind,name,owner,start,end,signature} of items){
-    if(path!==doc.file||!['interface','method'].includes(kind)||!name||
-       !Number.isInteger(line)||line<1||start<0||end!==start+name.length||
+   for(const {path,line,kind,name,owner,start,end,signature,direction} of items){
+    if(path!==doc.file||!kinds.has(kind)||!name||
+       !Number.isInteger(line)||line<1||!Number.isInteger(start)||start<0||end!==start+name.length||
        doc.text.slice(start,end)!==name)continue;
-    if(!lines.has(line))lines.set(line,[]);
-    const entries=lines.get(line);
-    entries.push({name,owner,start,signature});
+    const dir=direction||'down';
+    if(!['up','down','both'].includes(dir))continue;
+    if(!lines.has(line))lines.set(line,{up:[],down:[]});
+    const links=lines.get(line),entry={kind,name,owner,start,signature};
+    if(dir!=='down')links.up.push(entry);
+    if(dir!=='up')links.down.push(entry);
    }
    doc.lines=lines;
    cache.set(doc.tab,doc);
@@ -99,13 +113,13 @@ export function setupInterfaceGutter({pane,root,active,filename,read,navigate}){
   const button=event.target.closest('.implementation-link');
   const doc=current;
   if(!button||!valid(doc))return;
-  const entries=doc.lines.get(Number(button.parentElement.dataset.line));
-  if(!entries||button.entries!==entries)return;
-  const go=entry=>{if(valid(doc))navigate(entry.start,[entry.owner,entry.name].filter(Boolean).join('.'));};
+  const links=doc.lines?.get(Number(button.parentElement.dataset.line));
+  if(!links||button.links!==links)return;
+  const direction=button.dataset.direction,entries=links[direction];
+  const go=entry=>{if(valid(doc))navigate(direction,entry.start,subject(entry));};
   if(entries.length===1){go(entries[0]);return;}
-  // Однострочный интерфейс может содержать несколько объявлений.
   menu=contextMenu(event,entries.map(entry=>[entry.signature||entry.name,()=>go(entry)]),ui.rect(button));
-  menu.setAttribute('aria-label',t('Найти реализации'));
+  menu.setAttribute('aria-label',action(direction));
   menu.firstChild.focus();
  });
  document.addEventListener('code-analysis-change',()=>{

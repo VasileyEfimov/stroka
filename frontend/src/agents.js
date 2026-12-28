@@ -58,7 +58,7 @@ function bubble(item,agent){
  return node;
 }
 
-export function setupAgents({api,clients,workspace,directory,file,draggedFile,readPreference,writePreference,focusDocument,openFile}){
+export function setupAgents({api,clients,workspace,directory,file,draggedFiles,readPreference,writePreference,focusDocument,openFile}){
  const toggle=document.createElement('button');
  toggle.id='agents-toggle';
  toggle.setAttribute('aria-expanded','false');
@@ -185,7 +185,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
  });
  const children=setupChildren(panel,api,()=>current,requestID,status,openChat);
  const controls=setupAgentControls({panel,api,clients,active:()=>current,file,status,requestID});
- const transfer=setupTransfer({panel,input,api,active:()=>voice.finishing?null:current,attach:controls.attach,draggedFile,status,dismiss,openFile});
+ const transfer=setupTransfer({panel,input,api,active:()=>voice.finishing?null:current,attach:controls.attach,draggedFiles,status,dismiss,openFile});
  if(!Object.hasOwn(names,agent))agent='codex';
  // Новый session/prompt в том же чате отменяет запрос прав OpenCode.
  // Черновик остаётся доступен, пока пользователь выбирает ответ.
@@ -985,5 +985,5 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   }
  }
  const restoreLayout=panelLayout(panel,readPreference,writePreference,dismiss);
- return {sync,agentName,editName:agentName.editName,tabDrop:transfer.tabDrop,clearDrop:transfer.clear};
+ return {sync,agentName,editName:agentName.editName,externalDrop:transfer.externalDrop,tabDrop:transfer.tabDrop,clearDrop:transfer.clear};
 }

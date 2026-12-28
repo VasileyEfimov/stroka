@@ -1,4 +1,5 @@
-import {openPreferences} from './preferences.js';
+import {setupFileDrop} from './file-drop.js';
+import {openPreferences,setupStartupPreview} from './preferences.js';
 import {analysisButton,analysisProgress,setupCodeAnalysis} from './code-analysis.js';
 import {t,htmlT,tError,locale,language} from './i18n.js';
 import {showStartupTour} from './startup-tour.js';
@@ -102,7 +103,7 @@ const menus = {
   [t('Назад по коду'),'codeBack','Alt+←'],[t('Вперёд по коду'),'codeForward','Alt+→']],
  view: [[t('Эффекты окна…'),'appearance',''],[t('Параметры диаграммы…'),'diagramSettings',''],[t('Редактирование'), 'edit', ''], [t('Разделённый экран'), 'split', ''], [t('Просмотр'), 'preview', ''], [t('Показать/скрыть миникарту редактора'), 'toggleMinimap', ''], [t('Показать/скрыть миникарту пространства'), 'toggleWorkspaceMinimap', ''], [t('Показать/скрыть навигацию'), 'toggleNavigation', ''], [t('Показать/скрыть календарь'), 'toggleCalendar', ''], [t('Показать/скрыть диагностику'), 'toggleDiagnostics', ''], [t('Показать/скрыть шпаргалки'), 'toggleSheets', '']],
  git: gitMenu,
- settings: [[t('Имя агента…'),'agentName',''],[t('Показать вводный ролик'),'showTour',''],[t('Анализ кода'),'codeAnalysis',''],[t('Системные логи'),'systemLog',''],[t('Автосохранение каждые 30 секунд'),'autosave30',''],[t('Автосохранение каждую минуту'),'autosave60',''],[t('Без автосохранения'),'autosaveOff',''],[t('Поддержка экранного диктора в терминале'),'terminalReader','']],
+ settings: [[t('Имя агента…'),'agentName',''],[t('Показать вводный ролик'),'showTour',''],[t('Отключить превью'),'disableStartupPreview',''],[t('Анализ кода'),'codeAnalysis',''],[t('Системные логи'),'systemLog',''],[t('Автосохранение каждые 30 секунд'),'autosave30',''],[t('Автосохранение каждую минуту'),'autosave60',''],[t('Без автосохранения'),'autosaveOff',''],[t('Поддержка экранного диктора в терминале'),'terminalReader','']],
  help: [...Object.entries(manuals).map(([id,{title}])=>[title,id,'']), [t('О программе'), 'about', '']],
 };
 document.querySelector('#app').innerHTML = `
@@ -250,6 +251,7 @@ function writePreference(key, value) {
   else window.localStorage.setItem(key,value);
  } catch { /* Сохраняем выбор в текущем окне. */ }
 }
+const toggleStartupPreview=setupStartupPreview(readPreference,writePreference);
 const ideZoom=setupIdeZoom(readPreference,writePreference);
 const appearance=setupAppearance({api,readPreference,writePreference});
 const diagramSettings=setupDiagramSettings({readPreference,writePreference,changed:()=>{
@@ -1461,6 +1463,7 @@ async function save(saveAs = false) {
 }
 function applySetting(name){
  document.querySelectorAll('nav details').forEach(item=>item.open=false);
+ if(name==='disableStartupPreview')return toggleStartupPreview();
  if(name.startsWith('uiFont:')){
   return chooseInterfaceFont(name);
  }
@@ -1487,6 +1490,7 @@ function applySetting(name){
 }
 async function command(name, tabId) {
  // Нативное меню также получает команды, когда поверх редактора открыт ролик.
+ if(name!=='close'&&document.getElementById('startup-splash'))return;
  const tour=document.querySelector('#startup-tour[open]');
  if(tour){
   if(name!=='close')return;
@@ -1512,7 +1516,7 @@ async function command(name, tabId) {
   else showStartupTour({manual:true});
   return;
  }
- if(/^(?:uiFont:|language:|theme:|codeAnalysis$|systemLog$|autosave(?:30|60|Off)$|terminalReader$)/.test(name))return applySetting(name);
+ if(/^(?:uiFont:|language:|theme:|disableStartupPreview$|codeAnalysis$|systemLog$|autosave(?:30|60|Off)$|terminalReader$)/.test(name))return applySetting(name);
  if(autoWriting)await autoWriting.catch(()=>{});
  if(name==='close'||name==='restart')sheets.close();
  if((gitPanel.visible()&&name!=='restart')||document.querySelector('.mermaid-dialog[open],#workspace-search[open],#command-sheet[open],#code-navigation[open]'))return;
@@ -1889,7 +1893,7 @@ window.runtime?.EventsOn('confirm-overwrite',(id,title,filename)=>{
  dialog.append(heading,description,cancel,replace);document.body.append(dialog);dialog.showModal();cancel.focus();
 });
 setupHints();
-agents=setupAgents({api,clients,draggedFile:()=>spaceController?.draggedFile(),readPreference,writePreference,workspace:()=>currentRoot,directory:()=>currentRoot||(active?parentPath(path):''),file:()=>!active||active.virtual?'':path,focusDocument,
+agents=setupAgents({api,clients,draggedFiles:()=>spaceController?.draggedFiles(),readPreference,writePreference,workspace:()=>currentRoot,directory:()=>currentRoot||(active?parentPath(path):''),file:()=>!active||active.virtual?'':path,focusDocument,
  async openFile(filename){
   if(busy)return;
   if(filename===path){focusDocument();return;}
@@ -1921,22 +1925,36 @@ setNavigationVisible(navigationVisible);
 setCalendarVisible(calendarVisible);
 setDiagnosticsEnabled(diagnosticsEnabled);
 setMinimapVisible(readPreference('stroka.minimap-visible') !== 'false');
-function checkDestination(destination,ignored=[]){
- if(allTabs().some(t=>!ignored.includes(t)&&(t.path===destination||belongs(destination,t.path))))throw Error(t('Путь назначения уже открыт в другой вкладке.'));
+function checkDestination(destination,ignored=[],open=allTabs()){
+ if(open.some(t=>!ignored.includes(t)&&(t.path===destination||belongs(destination,t.path))))throw Error(t('Путь назначения уже открыт в другой вкладке.'));
 }
 // До успеха операции оставляем вкладки и исходники без изменений.
 // При удалении вкладка теряет путь, следующая запись потребует нового места.
 function prepareFileChange(filename,destination){
+ const finish=prepareFileChanges([{filename,destination}]);
+ return ()=>finish(1);
+}
+// Снимок вкладок берём до обращения к диску. При частичном сбое пути
+// меняются только у выполненной части запроса, сеанс пишем один раз.
+function prepareFileChanges(changes){
  flush();
- const affected=allTabs().filter(t=>t.path===filename||belongs(filename,t.path));
- if(destination)checkDestination(destination,affected);
- return async next=>{
-  if(!affected.length)return;
+ const open=allTabs();
+ const updates=[];
+ changes.forEach(({filename,destination},index)=>{
+  const affected=open.filter(t=>t.path===filename||belongs(filename,t.path));
+  if(destination)checkDestination(destination,affected,open);
+  for(const tab of affected)updates.push({tab,index,next:destination&&destination+tab.path.slice(filename.length)});
+ });
+ let completed=0;
+ return async done=>{
   const previousFormat=active.format;
-  for(const tab of affected){
-   if(!next){tab.path='';tab.saved=!tab.text&&tab.saved!==''?null:'';continue;}
+  let changed=false,detached=false;
+  for(const {tab,index,next} of updates){
+   if(index<completed||index>=done)continue;
+   changed=true;
+   if(!next){tab.path='';tab.saved=!tab.text&&tab.saved!==''?null:'';detached=true;continue;}
    const oldFormat=formatFor({path:tab.path});
-   tab.path=next+tab.path.slice(filename.length);
+   tab.path=next;
    const newFormat=formatFor({path:tab.path});
    // Переименование исходника меняет его подсветку. Смену специализированного
    // представления карты или изображения выполняем только при открытии файла.
@@ -1945,7 +1963,9 @@ function prepareFileChange(filename,destination){
     if(newFormat==='text')tab.mode='edit';
    }
   }
-  if(!next){
+  completed=done;
+  if(!changed)return;
+  if(detached){
    groupPins(tabs,views);
    for(const space of otherSpaces.values())groupPins(space.tabs,space.views);
   }
@@ -1965,6 +1985,8 @@ async function openWorkspaceFile(filename,rel,asText,treeRoot){
 }
 codeNavigation=setupCodeNavigation({
  api,pane,root:()=>currentRoot,active:()=>active,tabs:allTabs,views:()=>views,
+ editActions:()=>menus.edit.filter(([,id])=>['undo','redo','cut','copy','paste','selectAll'].includes(id))
+  .map(([label,id])=>[label,()=>command(id)]),
  blocked:()=>busy||starting||editorComposing||gitPanel.visible(),
  notify:text=>{status.textContent=text;},
  position(){
@@ -2034,7 +2056,7 @@ spaceController=setupWorkspace({panel:space,api,switchWorkspace,
  run:async task=>{if(autoWriting)await autoWriting.catch(()=>{});if(busy)return;busy=true;editor.readOnly=true;try{await task();}catch(error){logError(t('Пространство'),error);status.textContent=t('Ошибка пространства: ')+tError(error);}finally{busy=false;editor.readOnly=isReadOnly();}},
  message:text=>{status.textContent=text;},changed:()=>renderTabs(false),
  open:openWorkspaceFile,
- checkDestination,moved:prepareFileChange,deleted:prepareFileChange,
+ checkDestination,moved:prepareFileChange,deleted:prepareFileChange,prepareFileChanges,
  transfer:async({state,parent,move,choose,apply})=>{
   if(isManual()||isEmpty())throw Error(t('Сначала откройте файл.'));
   if(belongs(state.root,path))throw Error(t('Файл уже находится в пространстве.'));
@@ -2047,6 +2069,7 @@ spaceController=setupWorkspace({panel:space,api,switchWorkspace,
   }
  }
 });
+setupFileDrop(spaceController,agents);
 setWorkspaceMapVisible(workspaceMapVisible);
 bindMenu();
 window.addEventListener('beforeunload',()=>spaceController.stop());
@@ -2068,7 +2091,12 @@ async function restoreStartup(){
   terminal.restore();
  }
 }
-showStartupTour({readPreference,writePreference});
+const splash=document.getElementById('startup-splash');
+const startTour=()=>showStartupTour({readPreference,writePreference});
+if(splash){
+ splash.addEventListener('finished',startTour,{once:true});
+ splash.dispatchEvent(new Event('ready'));
+}else startTour();
 if(api()?.RestoreWorkspaceSession||api()?.RestoreSession||api()?.Restore||api()?.WorkspaceLast)void restoreStartup();
 else terminal.restore();
 

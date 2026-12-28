@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"github.com/wailsapp/wails/v2"
@@ -9,6 +10,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/linux"
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"log"
 	"os"
 	"path/filepath"
@@ -87,7 +89,7 @@ func main() {
 	app.ConfigureAgents(agents.New(acp.Local{Version: config.Info.ProductVersion, Language: app.Commands().Language()}))
 	app.ConfigureAgentBell(windoweffects.AgentBell)
 	app.ConfigureVoice(microphone.Start, dictation.Transcribe)
-	app.ConfigureDiagnostics(processes.Read)
+	app.ConfigureDiagnostics(processes.Read, processes.NewGPU)
 	app.ConfigureMemoryBudget(budget)
 	app.ConfigurePNGExports(usecase.NewPNGExports(files.Local{}))
 	spaces := usecase.NewWorkspaces(&files.Workspace{Directory: filepath.Join(configDir, "stroka")})
@@ -113,8 +115,41 @@ func main() {
 	app.ConfigureGitMenu(func(enabled bool) bool { return runtime.GOOS == "windows" || windoweffects.SetGitMenuEnabled(enabled) })
 	app.ConfigureMenuChecks(func(labels []string) bool { return runtime.GOOS == "windows" || windoweffects.SetMenuChecks(labels) })
 	defer indexbin.Close()
+	// GTK показывает фон контейнера до первого кадра WebKit.
+	// После загрузки страницы возвращаем прозрачность для эффектов окна.
+	background := &options.RGBA{}
+	if runtime.GOOS == "linux" {
+		background = &options.RGBA{R: 80, G: 81, B: 85, A: 255}
+	}
 	// Сохраняем прежнюю политику GPU при добавлении Linux-иконки.
-	err = wails.Run(&options.App{DragAndDrop: &options.DragAndDrop{EnableFileDrop: true}, Title: "Stroka", BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0}, Windows: &windows.Options{WebviewIsTransparent: true, WindowIsTranslucent: true}, Mac: &mac.Options{WebviewIsTransparent: true, WindowIsTranslucent: true}, WindowStartState: options.Maximised, Width: 1100, Height: 760, MinWidth: 640, MinHeight: 420, AssetServer: &assetserver.Options{Assets: assets}, OnStartup: app.Startup, OnShutdown: app.Shutdown, OnBeforeClose: app.BeforeClose, Bind: []interface{}{app.Commands()}, Menu: nativeMenu, EnableDefaultContextMenu: true, Linux: &linux.Options{Icon: appIcon, WindowIsTranslucent: true, WebviewGpuPolicy: linux.WebviewGpuPolicyNever}})
+	err = wails.Run(&options.App{
+		DragAndDrop:      &options.DragAndDrop{EnableFileDrop: true},
+		Title:            "Stroka",
+		BackgroundColour: background,
+		Windows:          &windows.Options{WebviewIsTransparent: true, WindowIsTranslucent: true},
+		Mac:              &mac.Options{WebviewIsTransparent: true, WindowIsTranslucent: true},
+		StartHidden:      true,
+		WindowStartState: options.Maximised,
+		Width:            1100,
+		Height:           760,
+		MinWidth:         640,
+		MinHeight:        420,
+		AssetServer:      &assetserver.Options{Assets: assets},
+		OnStartup:        func(ctx context.Context) { app.Startup(ctx, windoweffects.StartupFrame) },
+		OnDomReady: func(ctx context.Context) {
+			windoweffects.InstallContextMenuFilter()
+			app.ShowWindow(ctx)
+			if runtime.GOOS == "linux" {
+				wailsruntime.WindowSetBackgroundColour(ctx, 0, 0, 0, 0)
+			}
+		},
+		OnShutdown:               app.Shutdown,
+		OnBeforeClose:            app.BeforeClose,
+		Bind:                     []interface{}{app.Commands()},
+		Menu:                     nativeMenu,
+		EnableDefaultContextMenu: true,
+		Linux:                    &linux.Options{Icon: appIcon, WindowIsTranslucent: true, WebviewGpuPolicy: linux.WebviewGpuPolicyNever},
+	})
 	if err != nil {
 		log.Fatal(err)
 	}

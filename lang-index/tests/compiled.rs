@@ -70,11 +70,28 @@ fn contracts_fields_and_implementations() {
             "{path}"
         );
         let arrows = symbols(path, &text, Kind::Interfaces, 0);
-        assert_eq!(
-            arrows.len(),
-            if path == "store.cs" { 3 } else { 2 },
+        assert!(
+            arrows
+                .iter()
+                .any(|a| a.symbol.name == "Local" && a.symbol.direction == "up"),
             "{path}"
         );
+        assert!(
+            arrows.iter().any(|a| a.symbol.owner == "Local"
+                && a.symbol.name == "save"
+                && a.symbol.direction == "up"),
+            "{path}"
+        );
+        assert_eq!(arrows[0].symbol.direction, "down");
+        assert_eq!(arrows[1].symbol.direction, "down");
+        if matches!(path, "store.cs" | "store.kt") {
+            assert!(
+                arrows
+                    .iter()
+                    .any(|a| a.symbol.name == "Base" && a.symbol.direction == "both"),
+                "{path}"
+            );
+        }
         assert_eq!(arrows[0].symbol.kind, "interface", "{path}");
         assert_eq!(arrows[0].symbol.name, "Store", "{path}");
         assert_eq!(arrows[1].symbol.owner, "Store", "{path}");

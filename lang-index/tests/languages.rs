@@ -50,6 +50,132 @@ fn navigate(kind: Kind, path: &str, input: &str, overlays: &[(&str, &str)]) -> V
 }
 
 #[test]
+fn usages_match_the_receiver_in_each_language() {
+    for (ext, source) in [
+        (
+            "java",
+            "class A {void §save(){}} class B {void save(){} void f(A a){a.save(); this.save();}}",
+        ),
+        (
+            "go",
+            "package p\ntype A struct{};func (a A) §save(){};type B struct{};func (b B) save(){};func f(b B){ var a = &A{}; a.save();b.save()}",
+        ),
+        (
+            "js",
+            "class A {§save(){}} class B {save(){}} let a=new A();a.save(); let b=new B();b.save(); save()",
+        ),
+        (
+            "ts",
+            "class A {§save(){}} class B{save(){}} function f(a:A,b:B){a.save();b.save();}",
+        ),
+        (
+            "py",
+            "class A:\n def §save(self):pass\nclass B:\n def save(self):pass\na=A()\na.save()\nB().save()\nsave()",
+        ),
+        (
+            "rs",
+            "struct A; impl A{fn §save(&self){}} struct B; impl B{fn save(&self){}} fn run(a:&A, b:B){a.save();b.save();}",
+        ),
+        (
+            "cpp",
+            "class A{public:void §save(){} };class B{public:void save(){} };int main(){A a;B b;a.save();b.save();}",
+        ),
+        (
+            "cs",
+            "class A{public void §save(){} }class B{public void save(){} void f(A a, B b){a.save();b.save();}}",
+        ),
+        (
+            "php",
+            "<?php class A {function §save(){}} class B{function save(){} } $a=new A();$a->save();$b=new B();$b->save();",
+        ),
+        (
+            "kt",
+            "class A { fun §save(){}\n }\nclass B { fun save(){}\n }\nfun f(a:A,b:B) { a.save(); b.save() }",
+        ),
+        (
+            "swift",
+            "class A { func §save(){} }\nclass B { func save(){} }\nfunc f(a:A,b:B) { a.save(); b.save() }",
+        ),
+        (
+            "dart",
+            "class A { void §save(){} } class B{ void save(){} } void f(A a,B b){ a.save(); b.save(); }",
+        ),
+        (
+            "lua",
+            "function A:§save() end function B:save() end A:save() B:save()",
+        ),
+        (
+            "rb",
+            "class A\n def §save; end\nend; class B\n def save; end\nend\nA.new.save\nB.new.save",
+        ),
+    ] {
+        let file = format!("caller.{ext}");
+        let items = navigate(Kind::Usages, &file, source, &[]);
+        assert_eq!(items.len(), 1, "{file}");
+        let usage = &items[0].symbol;
+        assert_eq!(usage.kind, "usage");
+        assert_eq!(usage.owner, "A");
+        let text = source.replace('§', "");
+        assert_eq!(
+            usage.start,
+            text.match_indices("save").nth(2).unwrap().0,
+            "{file}"
+        );
+        let mut call = text;
+        call.insert(usage.start, '§');
+        let again = navigate(Kind::Usages, &file, &call, &[]);
+        assert_eq!(again.len(), 1, "{file}");
+        assert_eq!(again[0].symbol.start, usage.start);
+    }
+}
+
+#[test]
+fn usages_from_alias_callback_and_method_reference() {
+    for (path, code, target, declaration) in [
+        (
+            "app.tsx",
+            "import {save as send} from './api'; send();",
+            "api.ts",
+            "export function §save(){}",
+        ),
+        (
+            "app.py",
+            "from api import save as send\nsend()",
+            "api.py",
+            "def §save(): pass",
+        ),
+    ] {
+        let items = navigate(Kind::Usages, target, declaration, &[(path, code)]);
+        assert_eq!(items.len(), 1, "{path}");
+        assert_eq!(items[0].symbol.name, "send");
+        assert_eq!(items[0].symbol.start, code.rfind("send").unwrap());
+    }
+    let rows = navigate(
+        Kind::Usages,
+        "x.js",
+        "function §save(){}\nrun(save);\nfunction callback(save){save();}",
+        &[],
+    );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].symbol.signature, "run(save);");
+    let rows = navigate(
+        Kind::Usages,
+        "X.java",
+        "class X {void §save(){} Runnable f = this::save;}",
+        &[],
+    );
+    assert_eq!(rows.len(), 1);
+    for (path, code) in [
+        ("a.sh", "§save() { :; }\nsave\n# save\necho 'save'"),
+        ("a.c", "void §save(){}\nint main(){save();}"),
+    ] {
+        let items = navigate(Kind::Usages, path, code, &[]);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].symbol.line, 2);
+    }
+}
+
+#[test]
 fn definitions_in_scripts_and_web() {
     for (path, input, target, src, name) in [
         (
@@ -262,5 +388,60 @@ fn data_is_not_a_symbol() {
         let items = navigate(Kind::Outline, path, text, &[]);
         assert!(!items.is_empty(), "{path}");
         assert!(items.iter().all(|i| !i.symbol.signature.contains("secret")));
+    }
+}
+
+#[test]
+fn parent_methods_and_abstract_types_in_related_languages() {
+    for (path, contract, implementation) in [
+        (
+            "App.ts",
+            "abstract class Parent { abstract go(x: string): void; }",
+            "class Child extends Parent {go(x: string) {}}",
+        ),
+        (
+            "App.php",
+            "<?php abstract class ParentType { abstract function go(); }",
+            "<?php class Child extends ParentType { function go(){} }",
+        ),
+        (
+            "App.py",
+            "from abc import ABC, abstractmethod\nclass Parent(ABC):\n @abstractmethod\n def go(self): pass",
+            "class Child(Parent):\n def go(self): pass",
+        ),
+    ] {
+        let parent = if path.ends_with(".php") {
+            "ParentType"
+        } else {
+            "Parent"
+        };
+        let filename = path.replace("App", "Base");
+        for (marker, expected) in [("Child", parent), ("go", "go")] {
+            let src = implementation.replacen(marker, &format!("§{marker}"), 1);
+            let hits = navigate(Kind::Parent, path, &src, &[(&filename, contract)]);
+            assert_eq!(hits.len(), 1, "{path} {marker}");
+            assert_eq!(hits[0].symbol.name, expected);
+        }
+        let arrows = navigate(Kind::Interfaces, &filename, contract, &[]);
+        assert!(
+            arrows
+                .iter()
+                .any(|a| a.symbol.name == parent && a.symbol.direction == "down"),
+            "{path}"
+        );
+        assert!(
+            arrows
+                .iter()
+                .any(|a| a.symbol.name == "go" && a.symbol.direction == "down"),
+            "{path}"
+        );
+        let hits = navigate(
+            Kind::Implementation,
+            &filename,
+            &contract.replacen("go", "§go", 1),
+            &[(path, implementation)],
+        );
+        assert_eq!(hits.len(), 1, "{path}");
+        assert_eq!(hits[0].symbol.owner, "Child");
     }
 }

@@ -38,6 +38,16 @@ func (s *sampler) sample(now time.Time, all map[int]Process, tabs map[int]int, g
 		delta = 0
 	}
 	commands := git.drain(point, delta)
+	// Между чтением ОС и разбором журнал мог уже получить Wait. Убираем
+	// совпавшие живые PID из обычных строк даже для Git через обёртку.
+	// Если после прошлого замера PID перешёл другому процессу, оставляем его.
+	exited := map[int]bool{}
+	for _, row := range point.Rows {
+		if p, ok := all[row.PID]; ok {
+			old, seen := s.previous[row.PID]
+			exited[row.PID] = !seen || old.Start == p.Start
+		}
+	}
 	children := map[int][]int{}
 	for pid, p := range all {
 		if pid != s.pid {
@@ -65,36 +75,36 @@ func (s *sampler) sample(now time.Time, all map[int]Process, tabs map[int]int, g
 		if _, seen := next[pid]; seen {
 			return
 		}
+		// Обычный потомок (например, оболочка запуска) сам расходует ресурсы,
+		// но не задаёт группу всей ветке. Под ним может быть зарегистрированный
+		// клиент, вкладка терминала, Git редактора или движок WebView.
+		unassigned := group == "stroka" || group == "other"
 		if pid == s.pid {
 			group = "stroka"
 			p.Name = "Stroka"
 		} else if id := tabs[pid]; id != 0 {
 			group = "terminal"
 			tab = id
-		} else if p.Agent != "" && group == "stroka" {
+		} else if p.Agent != "" && (unassigned || group == "agent") {
 			group = "agent"
 		} else if group == "agent" {
 			p.Agent = next[p.Parent].Agent
 		} else if c := commands[pid]; c != nil && group != "terminal" {
 			group = "git"
 			cmd = c
-		} else if group == "stroka" {
+		} else if unassigned {
 			switch {
+			case exited[pid]:
+				return
 			case webview(p.Name):
 				group = "webview"
 			case strings.EqualFold(p.Name, "git") || strings.EqualFold(p.Name, "git.exe"):
-				// Между чтением ОС и разбором журнал мог уже получить Wait.
-				// Если Git был запущен до включения сбора, точного расхода нет.
-				if !slices.ContainsFunc(point.Rows, func(r Usage) bool { return r.Exited && r.PID == pid }) {
-					point.Partial = true
-				}
-				return
-			default:
+				// Команда могла стартовать до включения журнала. По снимку
+				// всё ещё видны сам процесс, его память и работа потомков.
+				group = "git"
 				point.Partial = true
-				for _, child := range children[pid] {
-					visit(child, group, 0, nil)
-				}
-				return
+			default:
+				group = "other"
 			}
 		}
 		if group == "webview" {

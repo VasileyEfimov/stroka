@@ -2,13 +2,14 @@ import {t,htmlT,tError} from './i18n.js';
 import './code-symbols.css';
 
 const headings={
- outline:t('Структура файла'), search:t('Символы пространства'),
- definition:t('Объявления'), implementation:t('Реализации'),
+ outline:t('Структура файла'), search:t('Символы пространства'),usages:t('Найти использования'),
+ definition:t('Объявления'), implementation:t('Реализации'), parent:t('Базовые объявления'),
 };
-const kinds={method:'M',class:'C',enum:'E',type:'T',struct:'S',record:'R',field:'F',
+const choices=kind=>kind==='implementation'||kind==='parent';
+const kinds={usage:'↗',method:'M',class:'C',enum:'E',type:'T',struct:'S',record:'R',field:'F',
  function:'ƒ',constructor:'C',variable:'V',const:'K',interface:'I',trait:'I',module:'M',namespace:'N',
  table:'T',view:'V',index:'I',procedure:'P',column:'C',schema:'S',id:'#',selector:'#',tag:'<>',
- animation:'A',macro:'!',property:'P',alias:'A'};
+ animation:'A',macro:'!',property:'P',alias:'A',lambda:'λ'};
 
 // Данные приходят из исходников проекта. Сигнатуры, имена и пути
 // вставляются только как текст, в том числе в подсказки.
@@ -21,7 +22,7 @@ function row(item,index){
  icon.setAttribute('aria-hidden','true');
  icon.textContent=kinds[item.kind]||'·';
  const name=item.signature?.includes(item.name)?item.signature:[item.name,item.signature].filter(Boolean).join(' · ');
- label.textContent=(item.owner?item.owner+' · ':'')+name;
+ label.textContent=(item.owner&&item.kind!=='lambda'?item.owner+' · ':'')+name;
  path.textContent=item.path+':'+item.line;
  option.dataset.hint=label.textContent+'\n'+path.textContent;
  option.append(icon,label,path);
@@ -109,7 +110,7 @@ export function symbolPicker({choose,cancel,search,refresh}){
   get filter(){return input.value;},
   show(mode,subject){
    kind=mode;remote=kind==='search';
-   dialog.classList.toggle('code-choices',kind==='implementation');
+   dialog.classList.toggle('code-choices',choices(kind));
    dialog.querySelector('h2').textContent=[headings[kind],subject].filter(Boolean).join(' · ');
    info.textContent='';reload.disabled=false;
    input.value='';clear(t('Поиск…'));
@@ -129,10 +130,10 @@ export function symbolPicker({choose,cancel,search,refresh}){
   results(result){
    items=result.items||[];truncated=result.truncated;
    // Фильтрация не должна сдвигать окно и поле ввода под указателем.
-   if(kind==='implementation')dialog.style.setProperty('--code-rows',String(Math.max(2,Math.min(8,items.length))));
-   // Короткий список фильтруем локально. При обрезке структуры файла
-   // ищем по полному документу, включая текст, введённый до первого ответа.
-   if(kind==='outline'&&truncated&&!remote){
+   if(choices(kind))dialog.style.setProperty('--code-rows',String(Math.max(2,Math.min(8,items.length))));
+   // Короткий список фильтруем локально. При обрезке списка
+   // ищем по всем результатам, включая текст, введённый до первого ответа.
+   if((kind==='outline'||kind==='usages')&&truncated&&!remote){
     remote=true;
     if(input.value.trim()){search();return;}
    }

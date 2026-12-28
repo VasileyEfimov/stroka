@@ -33,6 +33,15 @@ type Workspace struct {
 	Nodes   []WorkspaceNode `json:"nodes"`
 	Trash   []TrashEntry    `json:"trash"`
 }
+
+// WorkspaceBatchResult связывает снимок после операции с числом обработанных
+// путей по порядку. При частичном успехе Error относится к следующему пути.
+type WorkspaceBatchResult struct {
+	State Workspace `json:"state"`
+	Done  int       `json:"done"`
+	Error string    `json:"error"`
+}
+
 type TrashEntry struct {
 	ID       string `json:"id"`
 	Original string `json:"original"`

@@ -91,7 +91,7 @@ impl Change {
                 // Временную ошибку чтения проверим снова при следующем обходе.
                 // Бинарные и сложные документы ждут изменения метаданных.
                 let parsed = match workspace::source(root, &path, stamp) {
-                    Ok(text) => analyzer.parse(&path, &text, None).ok().map(|p| p.0),
+                    Ok(text) => analyzer.parse(&path, &text, None).ok().map(|p| (p.0, text)),
                     Err(e) if e.kind() == io::ErrorKind::InvalidData => None,
                     Err(_) => {
                         status.skipped += 1;

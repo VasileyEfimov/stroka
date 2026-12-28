@@ -29,6 +29,7 @@ type WorkspaceStore interface {
 	DirectoryPath(string, string) (string, error)
 	Refresh(string) (domain.Workspace, error)
 	Change(string, string, string, string) (domain.Workspace, error)
+	Batch(string, string, []string, string) (domain.WorkspaceBatchResult, error)
 	Import(string, string, string, string, bool) (domain.Workspace, error)
 }
 type Workspaces struct {
@@ -122,6 +123,18 @@ func (w *Workspaces) Change(action, path, name string) (domain.Workspace, error)
 	defer w.mu.Unlock()
 	return w.store.Change(w.root, action, path, name)
 }
+
+// Между началом выделения и подтверждением пользователь мог сменить папку.
+// Проверка и весь пакет проходят под одной блокировкой активного корня.
+func (w *Workspaces) Batch(root, action string, paths []string, parent string) (domain.WorkspaceBatchResult, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if root == "" || root != w.root {
+		return domain.WorkspaceBatchResult{}, errors.New("пространство изменилось, откройте меню заново")
+	}
+	return w.store.Batch(root, action, paths, parent)
+}
+
 func (w *Workspaces) Import(source, parent, name string, move bool) (domain.Workspace, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

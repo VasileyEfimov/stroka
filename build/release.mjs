@@ -79,6 +79,7 @@ try {
     }
     renameSync(output, join(run, name));
     if (os === 'linux' && !option) execFileSync('bash', ['build/linux/retain-debs.sh'], { stdio: 'inherit' });
+    if (windows && !option) execFileSync(process.execPath, ['build/windows/retain-installers.mjs'], { stdio: 'inherit' });
   }
   console.log('Запуск:', join(run, name));
 } finally {

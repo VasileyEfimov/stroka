@@ -250,6 +250,27 @@ func TestValidateNavigation(t *testing.T) {
 	}
 }
 
+func TestUsageCoordinates(t *testing.T) {
+	q := Request{Kind: "usages", Path: "Repo.java", Text: "void 𐐀() {}", Offset: 5}
+	if err := q.validate(); err != nil {
+		t.Fatal(err)
+	}
+	item := Symbol{Path: "Test.java", Name: "𐐀", Kind: "usage", Start: 20, End: 22, Line: 2}
+	if err := q.validateResult(Result{Items: []Symbol{item}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []Symbol{
+		{Path: item.Path, Name: item.Name, Kind: "method", Start: 20, End: 22, Line: 2},
+		{Path: item.Path, Name: item.Name, Kind: "usage", Start: 20, End: 21, Line: 2},
+		{Path: item.Path, Name: item.Name, Kind: "usage", Start: 8 << 20, End: 8<<20 + 2, Line: 2},
+		{Path: "../Test.java", Name: item.Name, Kind: "usage", Start: 20, End: 22, Line: 2},
+	} {
+		if q.validateResult(Result{Items: []Symbol{invalid}}) == nil {
+			t.Fatalf("принято неверное место использования %+v", invalid)
+		}
+	}
+}
+
 func TestValidateResponse(t *testing.T) {
 	root := t.TempDir()
 	m := New(fakeEngine{query: func(_ context.Context, _ string, q Request) (Result, error) {

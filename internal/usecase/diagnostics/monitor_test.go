@@ -50,7 +50,7 @@ func TestWindow(t *testing.T) {
 	all[5] = p
 	all[10] = Process{PID: 10, Parent: 1, Name: "unknown"}
 	reused := s.sample(base.Add(11*time.Second), all, tabs, l, false)
-	if !reused.Partial || *reused.Rows[4].CPU != 20 {
+	if reused.Partial || *reused.Rows[4].CPU != 20 || len(reused.Rows) != 6 || reused.Rows[5].Group != "other" {
 		t.Fatal(reused)
 	}
 	gap := s.sample(base.Add(time.Hour), all, tabs, l, false)
@@ -69,11 +69,13 @@ func TestMissingSampleAndOldParent(t *testing.T) {
 	all[1] = root
 	all[10] = Process{PID: 10, Name: "WebKit", Parent: 1, Start: 15}
 	all[11] = Process{PID: 11, Name: "git", Parent: 1, Start: 21}
+	all[12] = Process{PID: 12, Name: "ssh", Parent: 11, Start: 22, RSS: 123}
 	now := time.Now()
 	l := &ledger{}
 	s.sample(now, nil, nil, l, true)
 	point := s.sample(now.Add(Interval), all, map[int]int{4: 1}, l, false)
-	if !point.Partial || len(point.Rows) != 5 {
+	if !point.Partial || len(point.Rows) != 7 || point.Rows[5].Group != "git" ||
+		point.Rows[6].Group != "git" || *point.Rows[6].RSS != 123 {
 		t.Fatal(point)
 	}
 	for _, r := range point.Rows {
@@ -83,6 +85,7 @@ func TestMissingSampleAndOldParent(t *testing.T) {
 	}
 	delete(all, 10)
 	delete(all, 11)
+	delete(all, 12)
 	next := s.sample(now.Add(2*Interval), all, map[int]int{4: 1}, l, false)
 	if next.Partial || next.Rows[0].CPU == nil || *next.Rows[0].CPU != 0 {
 		t.Fatal("счётчики не восстановились", next)
@@ -138,7 +141,7 @@ func TestHistoryAndLifecycle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		var reads, events atomic.Int32
-		m := New(1, func(_ int) (map[int]Process, bool) { reads.Add(1); return processes(), false }, func() map[int]int { return nil },
+		m := New(1, func(_ int) (map[int]Process, bool) { reads.Add(1); return processes(), false }, nil, func() map[int]int { return nil },
 			func(version int, _ *Point) {
 				if version != 2 {
 					t.Error(version)
@@ -204,5 +207,131 @@ func TestAgentTree(t *testing.T) {
 		if row.Group != "agent" || row.Agent != "qwen" || row.Tab != 0 {
 			t.Fatal(row)
 		}
+	}
+}
+
+func TestWindowIncludesAllOwnBranches(t *testing.T) {
+	// Оболочка запуска не определяет принадлежность потомков. Два разных
+	// сеанса агентов и терминалов одного окна входят в один снимок.
+	all := processes()
+	for _, p := range []Process{
+		{PID: 10, Parent: 1, Name: "wrapper"},
+		{PID: 11, Parent: 10, Name: "docker"},
+		{PID: 12, Parent: 10, Name: "java"},
+		{PID: 13, Parent: 1, Name: "stroka-index"},
+		{PID: 14, Parent: 10, Name: "node", Agent: "codex"},
+		{PID: 15, Parent: 14, Name: "git"},
+		{PID: 16, Parent: 14, Name: "node", Agent: "opencode"},
+		{PID: 17, Parent: 10, Name: "bash"},
+		{PID: 18, Parent: 17, Name: "git"},
+		{PID: 19, Parent: 10, Name: "msedgewebview2.exe"},
+		// Другие экземпляры редактора и процессы их окон.
+		{PID: 20, Parent: 10, Name: "Stroka", Instance: true},
+		{PID: 21, Parent: 20, Name: "java"},
+		{PID: 22, Parent: 17, Name: "stroka.exe", Instance: true},
+		{PID: 23, Parent: 22, Name: "node"},
+		{PID: 24, Parent: 10, Name: "stroka"},
+		// Клиент docker не делает потомков внешнего демона частью окна.
+		{PID: 30, Name: "dockerd"},
+		{PID: 31, Parent: 30, Name: "containerd"},
+		{PID: 32, Parent: 31, Name: "java"},
+	} {
+		all[p.PID] = p
+	}
+	tabs := map[int]int{4: 2, 17: 9}
+	s := sampler{pid: 1}
+	now := time.Now()
+	s.sample(now, all, tabs, &ledger{}, false)
+	for id, p := range all {
+		p.CPU += time.Second
+		p.RSS = int64(id) * 100
+		all[id] = p
+	}
+	point := s.sample(now.Add(Interval), all, tabs, &ledger{}, false)
+	want := map[int]string{
+		1: "stroka", 2: "webview", 3: "webview", 4: "terminal", 5: "terminal",
+		10: "other", 11: "other", 12: "other", 13: "other", 14: "agent",
+		15: "agent", 16: "agent", 17: "terminal", 18: "terminal", 19: "webview", 24: "other",
+	}
+	agents := map[int]string{14: "codex", 15: "codex", 16: "opencode"}
+	terminals := map[int]int{4: 2, 5: 2, 17: 9, 18: 9}
+	if point.Partial || len(point.Rows) != len(want) {
+		t.Fatal(point)
+	}
+	for _, r := range point.Rows {
+		if r.Group != want[r.PID] || r.Agent != agents[r.PID] || r.Tab != terminals[r.PID] {
+			t.Fatal("неверная группа или повторный PID", r)
+		}
+		if r.CPU == nil || *r.CPU != 20 || r.RSS == nil || *r.RSS != int64(r.PID)*100 {
+			t.Fatal("неверные счётчики процесса", r)
+		}
+		delete(want, r.PID)
+	}
+	if len(want) != 0 {
+		t.Fatal("пропущены процессы", want)
+	}
+}
+
+func TestOtherBranchGitAndMissingCounters(t *testing.T) {
+	m := &Monitor{}
+	m.commands.enable()
+	ctx := m.Context(context.Background())
+	s := sampler{pid: 1}
+	all := processes()
+	now := time.Now()
+	sample := func(i int) *Point {
+		return s.sample(now.Add(time.Duration(i)*Interval), all, map[int]int{4: 2}, &m.commands, false)
+	}
+	sample(0)
+	all[10] = Process{PID: 10, Parent: 1, Name: "wrapper", CPU: -1, RSS: -1}
+	// Если Git запущен через скрипт, ОС может вернуть имя интерпретатора.
+	all[11] = Process{PID: 11, Parent: 10, Name: "sh", CPU: time.Second, RSS: 80}
+	finish := GitStarted(ctx, 11, true)
+	first := sample(1)
+	if !first.Partial || first.Status != 1 || len(first.Rows) != 7 {
+		t.Fatal(first)
+	}
+	if r := first.Rows[5]; r.PID != 10 || r.Group != "other" || r.RSS != nil || r.CPU != nil {
+		t.Fatal(r)
+	}
+	if r := first.Rows[6]; r.PID != 11 || r.Group != "git" || *r.CPU != 20 || *r.RSS != 80 {
+		t.Fatal(r)
+	}
+	// Финальный счётчик уже включает первую секунду. Устаревший снимок
+	// процесса из ОС не должен породить дополнительную строку в «Прочих».
+	finish(1500 * time.Millisecond)
+	second := sample(2)
+	if second.Status != 0 || len(second.Rows) != 7 {
+		t.Fatal(second)
+	}
+	if r := second.Rows[0]; r.PID != 11 || !r.Exited || r.Group != "git" || *r.CPU != 10 || r.RSS != nil {
+		t.Fatal(r)
+	}
+	delete(all, 10)
+	delete(all, 11)
+	if last := sample(3); last.Partial || len(last.Rows) != 5 {
+		t.Fatal(last)
+	}
+}
+
+func TestOtherReusesExitedGitPID(t *testing.T) {
+	m := &Monitor{}
+	m.commands.enable()
+	ctx := m.Context(context.Background())
+	s := sampler{pid: 1}
+	all := processes()
+	tabs := map[int]int{4: 2}
+	now := time.Now()
+	finish := GitStarted(ctx, 10, true)
+	all[10] = Process{PID: 10, Parent: 1, Start: 20, Name: "git", CPU: time.Second}
+	s.sample(now, all, tabs, &m.commands, false)
+	finish(1500 * time.Millisecond)
+	all[10] = Process{PID: 10, Parent: 1, Start: 30, Name: "java", CPU: time.Second, RSS: 50}
+	point := s.sample(now.Add(Interval), all, tabs, &m.commands, false)
+	if point.Partial || len(point.Rows) != 7 || !point.Rows[0].Exited || *point.Rows[0].CPU != 10 {
+		t.Fatal(point)
+	}
+	if r := point.Rows[6]; r.Group != "other" || r.PID != 10 || r.Name != "java" || *r.CPU != 20 || *r.RSS != 50 {
+		t.Fatal(r)
 	}
 }

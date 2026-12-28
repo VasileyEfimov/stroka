@@ -210,3 +210,221 @@ pub(super) fn implementations(docs: &Documents, source: &str, target: &Target) -
     )?;
     Ok(response)
 }
+
+// Методы, объявленные прямо в интерфейсе. Вложение других интерфейсов
+// разрешаем отдельно, поскольку они могут находиться в соседних файлах.
+struct Contract<'a> {
+    ty: &'a Declaration,
+    methods: Vec<&'a Declaration>,
+}
+
+fn contracts(file: &FileSymbols) -> HashMap<&str, Contract<'_>> {
+    let mut result = HashMap::new();
+    for d in &file.entries {
+        if d.symbol.kind == "interface" {
+            result.insert(
+                d.symbol.name.as_str(),
+                Contract {
+                    ty: d,
+                    methods: Vec::new(),
+                },
+            );
+        } else if !d.concrete
+            && d.symbol.kind == "method"
+            && let Some(contract) = result.get_mut(d.symbol.owner.as_str())
+        {
+            contract.methods.push(d);
+        }
+    }
+    result
+}
+
+// Ограничение как в прямом поиске. Неизвестный базовый интерфейс не даёт
+// права предлагать реализацию, даже если собственные методы совпадают.
+fn family<'a>(
+    name: &'a str,
+    bases: impl Fn(&str) -> Option<&'a [String]>,
+) -> Option<HashSet<&'a str>> {
+    let mut pending = vec![name];
+    let mut seen = HashSet::new();
+    while let Some(next) = pending.pop() {
+        if seen.insert(next) {
+            if seen.len() > 64 {
+                return None;
+            }
+            pending.extend(bases(next)?.iter().map(String::as_str));
+        }
+    }
+    Some(seen)
+}
+
+fn signature(d: &Declaration) -> Option<(&str, &[String], &[String])> {
+    Some((&d.symbol.name, d.params.as_deref()?, &d.returns))
+}
+
+pub(super) fn local_parents(file: &FileSymbols) -> HashSet<usize> {
+    let mut up = HashSet::new();
+    let mut types = HashMap::new();
+    let mut methods = HashMap::new();
+    for d in &file.entries {
+        let s = &d.symbol;
+        if matches!(s.kind.as_str(), "struct" | "type") {
+            types.insert(s.name.as_str(), s.start);
+            if s.direction == "up" {
+                up.insert(s.start);
+            }
+        } else if d.concrete
+            && s.kind == "method"
+            && let Some(key) = signature(d)
+        {
+            methods
+                .entry(key)
+                .or_insert_with(HashMap::new)
+                .insert(s.owner.as_str(), s.start);
+        }
+    }
+    if methods.is_empty() {
+        return up;
+    }
+    let contracts = contracts(file);
+    let mut seen = HashSet::new();
+    for (name, contract) in &contracts {
+        let Some(family) = family(name, |n| Some(&contracts.get(n)?.ty.bases)) else {
+            continue;
+        };
+        let Some(required) = family
+            .iter()
+            .flat_map(|key| &contracts[key].methods)
+            .map(|d| signature(d))
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        // Одинаковые простые контракты (например, Close()) проверяем один
+        // раз. Вложенные наборы не запоминаем, общая база бывает большой.
+        if contract.ty.bases.is_empty() && !seen.insert(required.clone()) {
+            continue;
+        }
+        let Some(mut groups) = required
+            .iter()
+            .map(|key| methods.get(key))
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        // Ищем пересечение по получателю, начиная с самой редкой сигнатуры.
+        groups.sort_unstable_by_key(|group| group.len());
+        let Some((first, rest)) = groups.split_first() else {
+            continue;
+        };
+        for (&receiver, &start) in *first {
+            if rest.iter().all(|group| group.contains_key(receiver)) {
+                up.insert(start);
+                up.extend(types.get(receiver));
+                up.extend(rest.iter().map(|group| group[receiver]));
+            }
+        }
+    }
+    up
+}
+
+pub(super) fn parents(docs: &Documents, source: &str, target: &Target) -> Result<Response> {
+    let mut response = Response::default();
+    let receiver = if target.is_type {
+        &target.name
+    } else {
+        &target.owner
+    };
+    let package = &docs.buffers[source].package;
+    let mut methods = HashMap::new();
+    docs.visit(
+        |path| folder(path) == folder(source),
+        receiver,
+        |_, file| {
+            if file.package == *package {
+                for d in &file.entries {
+                    if d.concrete
+                        && d.symbol.kind == "method"
+                        && d.symbol.owner == *receiver
+                        && let Some(params) = &d.params
+                    {
+                        methods.insert(
+                            d.symbol.name.clone(),
+                            Signature {
+                                params: params.clone(),
+                                results: d.returns.clone(),
+                            },
+                        );
+                    }
+                }
+            }
+            true
+        },
+    )?;
+    if methods.is_empty() || !target.is_type && !methods.contains_key(&target.name) {
+        return Ok(response);
+    }
+
+    // В памяти остаются только связи совместимых интерфейсов. Учитываем
+    // пакет и каталог отдельно, в том числе для неэкспортируемых методов.
+    let mut compatible = HashMap::new();
+    let needle = "\"kind\":\"interface\"";
+    docs.visit(
+        |_| true,
+        needle,
+        |path, file| {
+            let local = folder(path) == folder(source) && file.package == *package;
+            for (name, c) in contracts(file) {
+                if c.methods.iter().all(|m| {
+                    let key = &m.symbol.name;
+                    (local || key.starts_with(char::is_uppercase))
+                        && methods.get(key).is_some_and(|s| s.matches(m))
+                }) {
+                    compatible
+                        .entry((folder(path).to_owned(), file.package.clone()))
+                        .or_insert_with(HashMap::new)
+                        .insert(name.to_owned(), (c.ty.bases.clone(), !c.methods.is_empty()));
+                }
+            }
+            true
+        },
+    )?;
+    if compatible.is_empty() {
+        return Ok(response);
+    }
+    docs.visit(
+        |_| true,
+        if target.is_type { needle } else { &target.name },
+        |path, file| {
+            let Some(group) = compatible.get(&(folder(path).to_owned(), file.package.clone()))
+            else {
+                return true;
+            };
+            for d in &file.entries {
+                let s = &d.symbol;
+                let name = if target.is_type && s.kind == "interface" {
+                    &s.name
+                } else if !target.is_type
+                    && !d.concrete
+                    && s.kind == "method"
+                    && s.name == target.name
+                {
+                    &s.owner
+                } else {
+                    continue;
+                };
+                if s.valid()
+                    && let Some(family) = family(name, |n| Some(&group.get(n)?.0))
+                    && family.iter().any(|key| group[*key].1)
+                {
+                    response.push(path, s.clone());
+                    if response.truncated {
+                        return false;
+                    }
+                }
+            }
+            true
+        },
+    )?;
+    Ok(response)
+}

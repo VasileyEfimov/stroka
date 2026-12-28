@@ -12,6 +12,10 @@
 #preferences .prefs-field input[type=number]{width:106px}
 #preferences .prefs-check{display:flex;gap:8px;align-items:center}
 #preferences p{font-size:13px;line-height:1.55;color:var(--muted);margin:7px 0 16px}
+#preferences #prefs-play-preview{display:grid;place-items:center;width:min(100%,424px,52vh);aspect-ratio:16/9;padding:0;background:#060b09 url('/startup/still.webp') center/cover no-repeat;border:1px solid var(--border);border-radius:8px;cursor:pointer}
+#prefs-play-preview span{display:flex;align-items:center;gap:9px;padding:8px 14px;border:1px solid #86e9ba88;border-radius:20px;background:#06150feb;color:#fff}
+#prefs-play-preview span::before{content:'';border-block:6px solid transparent;border-left:10px solid #8affe0}
+#prefs-play-preview:is(:hover,:focus-visible) span{border-color:#8affe0;background:#103626}
 #preferences .prefs-actions{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;gap:4px;padding:10px 15px;border-top:1px solid var(--border);flex-wrap:wrap}
 #preferences .prefs-actions span{margin-right:auto;flex:1 1 90px;max-height:60px;overflow:auto;font-size:12px;color:var(--popup-danger)}
 #preferences .prefs-actions button{border:1px solid var(--border);min-width:76px}

@@ -9,10 +9,27 @@ const pages=[
  ['analysis',t('Анализ кода'),'m7 6-5 6 5 6m10-12 5 6-5 6m-3-15-4 18'],
  ['agent',t('Агент'),'M3 4h18v13H9l-5 4v-4H3z M7 10h2m2 0h2m2 0h2'],
  ['terminal',t('Терминал'),'M2 4h20v16H2z M6 9l3 3-3 3m6 0h5'],
+ ['preview',t('Превью'),'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M10 8l6 4-6 4z'],
  ['memory',t('Память'),'M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3'],
 ];
 const pressed=name=>document.querySelector(`nav [data-command="${name}"]`)?.getAttribute('aria-pressed')==='true';
 const selected=prefix=>document.querySelector(`nav [data-command^="${prefix}"][aria-pressed=true]`)?.dataset.command;
+
+// Ранний скрипт запуска читает этот ключ до загрузки модулей IDE.
+// У вводного ролика отдельная настройка, общая для всех пространств.
+export function setupStartupPreview(readPreference,writePreference){
+ const key='stroka.disable-startup-preview';
+ const item=document.querySelector('nav [data-command=disableStartupPreview]');
+ const restore=()=>item.setAttribute('aria-pressed',String(readPreference(key)==='true'));
+ restore();
+ window.addEventListener('storage',event=>{
+  if(event.key===key||event.key===null)restore();
+ });
+ return ()=>{
+  writePreference(key,pressed('disableStartupPreview')?null:'true');
+  restore();
+ };
+}
 
 // Вкладки живут только пока открыто окно. Поиск работает по названиям,
 // подписям и пояснениям. Переключение вкладок сохраняет черновики.
@@ -117,6 +134,14 @@ export async function openPreferences({api,applySetting,restart,workspace,agent,
  const toggle=(page,title,id)=>field(page,title,id,'checkbox',pressed(id),checked=>{
   if(checked!==pressed(id))return applySetting(id);
  });
+ toggle('preview',t('Отключить превью'),'disableStartupPreview');
+ hint('preview',t('Скрывает только заставку с овцой при запуске Stroka.'));
+ const play=document.createElement('button');
+ play.type='button';
+ play.id='prefs-play-preview';
+ play.innerHTML=`<span>${htmlT('Просмотреть')}</span>`;
+ play.onclick=()=>window.dispatchEvent(new Event('stroka:preview-startup'));
+ q('#prefs-preview').append(play);
  toggle('terminal',t('Поддержка экранного диктора в терминале'),'terminalReader');
  toggle('terminal',t('Системные логи'),'systemLog');
  toggle('analysis',t('Анализ кода'),'codeAnalysis').disabled=!root;
@@ -169,7 +194,10 @@ export async function openPreferences({api,applySetting,restart,workspace,agent,
   }
  }
  q('.prefs-cancel').onclick=close;
- dialog.oncancel=e=>{e.preventDefault();close();};
+ dialog.oncancel=e=>{
+  e.preventDefault();
+  if(!document.getElementById('startup-splash'))close();
+ };
  dialog.oninput=dialog.onchange=refresh;
  for(const button of [apply,relaunch,q('.prefs-ok')])button.onclick=()=>save(button);
  document.body.append(dialog);

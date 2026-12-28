@@ -4,7 +4,10 @@ package windoweffects
 
 /*
 #cgo pkg-config: gtk+-3.0
+#cgo !webkit2_41 pkg-config: webkit2gtk-4.0
+#cgo webkit2_41 pkg-config: webkit2gtk-4.1
 #include <stdlib.h>
+void stroka_install_context_menu_filter(void);
 void stroka_agent_bell(void);
 void stroka_set_light_popups(int light);
 void stroka_set_git_menu(int enabled);
@@ -19,6 +22,11 @@ import (
 	"strings"
 	"unsafe"
 )
+
+// InstallContextMenuFilter убирает вставку эмодзи из штатных меню WebKitGTK.
+func InstallContextMenuFilter() {
+	C.stroka_install_context_menu_filter()
+}
 
 func AgentBell() bool {
 	C.stroka_agent_bell()

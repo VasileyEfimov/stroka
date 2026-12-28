@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-globalThis.window = new JSDOM('').window;
+const {window} = new JSDOM('');
+globalThis.window = window;
 Object.defineProperty(window.navigator,'language',{value:'ru-RU'});
 const { renderMarkdown, markdownLink } = await import('./markdown.js');
 test('стандартный Markdown: заголовок, списки, цитаты и код',()=>{

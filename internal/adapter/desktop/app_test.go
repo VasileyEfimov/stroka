@@ -141,8 +141,18 @@ func TestWorkspaceCommandsAndTextSources(t *testing.T) {
 	if _, err := c.SaveTyped(filepath.Join(first, "src", "icon.svg"), svg+"\n", false, nil, "text"); err != nil {
 		t.Fatal(err)
 	}
+	group := []string{"src/main.go", "src/.env"}
+	if batch, err := c.WorkspaceBatch(first, "copy", group, ""); err != nil || batch.Done != 2 || batch.Error != "" || batch.State.Root != first {
+		t.Fatal(batch, err)
+	}
 	if _, err := c.WorkspaceAttach(second); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := c.WorkspaceBatch(first, "import", []string{filepath.Join(first, "main.go")}, ""); err == nil {
+		t.Fatal("перенос из предыдущего пространства после переключения")
+	}
+	if _, err := os.Stat(filepath.Join(second, "main.go")); !os.IsNotExist(err) {
+		t.Fatal("изменён другой корень", err)
 	}
 	if _, err := c.WorkspaceOpenFile("src/main.go", true); err == nil {
 		t.Fatal("открыт файл предыдущего пространства")

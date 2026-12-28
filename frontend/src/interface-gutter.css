@@ -1,7 +1,7 @@
 /* Отдельное место справа от номера. Слева остаётся откат Git.
    Одинаковая ширина на всём документе исключает скачки при прокрутке. */
 .editor-pane.has-interface-links{
- --implementation-width:20px;
+ --implementation-width:28px;
  --gutter-width:calc(var(--line-digits,1ch) + 31px + var(--implementation-width));
 }
 .has-interface-links #line-number-content>[data-line]{position:relative}
@@ -13,5 +13,10 @@
  border:0;border-radius:4px;cursor:pointer;font:inherit;
 }
 .implementation-link svg{width:15px;height:100%;max-height:15px}
+.implementation-link[data-direction=up]{color:var(--accent)}
+.implementation-link[data-direction=up] svg{transform:rotate(180deg)}
+/* При двух целях берём ещё 4px из правого отступа номера строки. */
+.editor-pane .implementation-link.paired{width:16px}
+.implementation-link.paired[data-direction=up]{right:17px}
 .editor-pane .implementation-link:hover{background:var(--hover);color:var(--text)}
 .editor-pane .implementation-link:active{background:var(--active)}

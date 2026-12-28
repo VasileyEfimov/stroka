@@ -4,11 +4,13 @@ import {ui} from './ide-zoom.js';
 const halfHour=1800000;
 const gap=7500;
 const groups=[['stroka','Stroka'],['webview','WebView'],['terminal',t('Терминалы')],['agent',t('Агенты')],['git','Git']];
-const number=new Intl.NumberFormat(locale,{maximumFractionDigits:2});
+const clients=new Map([['codex','Codex'],['qwen','Qwen Code'],['opencode','OpenCode'],['deepseek','DeepSeek']]);
+const number=new Intl.NumberFormat(locale,{maximumFractionDigits:2,useGrouping:false});
 const time=new Intl.DateTimeFormat(locale,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-const cpu=n=>n==null?'—':(n>0&&n<.01?'<0,01':number.format(n))+'%';
+const percent=n=>n==null?'—':(n>0&&n<.01?'<'+number.format(.01):number.format(n))+'%';
 const memory=n=>n==null?'—':number.format(Math.round(n/104857.6)/10);
 const stamp=t=>time.format(t);
+const describe=p=>stamp(p.time)+' · CPU '+percent(p.cpu)+' · GPU '+percent(p.gpu)+' · '+memory(p.rss)+t(' МиБ');
 const node=(tag,cls,text)=>{
  const n=document.createElement(tag);n.className=cls;
  if(text!=null)n.textContent=text;
@@ -18,12 +20,14 @@ const node=(tag,cls,text)=>{
 // Завершённые команды дают CPU за интервал, но уже не занимают память.
 // Недоступные счётчики не превращаем в фиктивные нулевые значения.
 function aggregate(rows,empty=false){
- const result={cpu:null,rss:null};
+ const result={cpu:null,gpu:null,rss:null};
  for(const row of rows){
   if(row.cpu!=null)result.cpu+=row.cpu;
+  // Складываем доступные показания по PID до округления, без ограничения в 100%.
+  if(row.gpu!=null)result.gpu+=row.gpu;
   if(row.rss!=null)result.rss+=row.rss;
  }
- if(empty&&!rows.length)return {cpu:0,rss:0};
+ if(empty&&!rows.length)return {cpu:0,gpu:null,rss:0};
  if(rows.length&&rows.every(row=>row.exited))result.rss=0;
  return result;
 }
@@ -33,7 +37,7 @@ export function summarize(point){
  return {...point,...totals,rows};
 }
 
-// Оба графика используют один абсолютный интервал времени. Пропуски
+// Все графики используют один абсолютный интервал времени. Пропуски
 // отделяем новым сегментом, не соединяя линии через сон компьютера.
 export function graph(points,key,ceiling){
  const end=points.at(-1).time,paths=[];
@@ -57,15 +61,15 @@ function chart(key,label){
   '<small></small><i class="pin" hidden></i><i class="hover" hidden></i></div>';
  el.querySelector('span').textContent=label;
  const plot=el.querySelector('.diagnostic-plot');
- const format=key==='cpu'?cpu:memory;
+ const format=key==='rss'?memory:percent;
  return {el,plot,
   value(point){el.querySelector('strong').textContent=format(point?.[key]);},
   draw(points){
    const high=Math.max(...points.map(p=>p[key]||0));
-   const step=key==='cpu'?(high>100?50:high>10?10:1):64*1048576;
+   const step=key==='rss'?64*1048576:high>100?50:high>10?10:1;
    const ceiling=Math.max(step,Math.ceil(high/step)*step);
-   el.querySelector('small').textContent=format(ceiling);
    const lines=graph(points,key,ceiling);
+   el.querySelector('small').textContent=lines.length?format(ceiling):t('Данные недоступны');
    const path=line=>'M'+line.map(pair=>pair.join(' ')).join('L');
    el.querySelector('.diagnostic-stroke').setAttribute('d',lines.map(line=>path(line)+(line.length===1?'h-0.1':'')).join(''));
    el.querySelector('.diagnostic-fill').setAttribute('d',lines.map(line=>path(line)+'V61H'+line[0][0]+'Z').join(''));
@@ -78,7 +82,7 @@ function chart(key,label){
  };
 }
 
-function breakdown(container,point){
+function breakdown(container,point,flat){
  const open=new Set([...container.querySelectorAll('details[open]')].map(el=>el.dataset.id));
  const focused=container.contains(document.activeElement)?document.activeElement.parentNode.dataset.id:null;
  const top=container.scrollTop;
@@ -86,8 +90,8 @@ function breakdown(container,point){
  function row(parent,name,usage,id){
   const line=node(id?'summary':'div','diagnostic-row');
   const label=node('span','diagnostic-name',name);label.dataset.hint=name;
-  line.append(label,node('span','',cpu(usage.cpu)),node('span','',memory(usage.rss)));
-  if(!id){parent.append(line);return;}
+  line.append(label,node('span','',percent(usage.cpu)),node('span','',percent(usage.gpu)),node('span','',memory(usage.rss)));
+  if(!id){parent.append(line);return line;}
   const details=node('details','');details.dataset.id=id;details.open=open.has(id);
   details.append(line);parent.append(details);
   return details;
@@ -95,14 +99,26 @@ function breakdown(container,point){
  function processes(parent,rows){
   for(const p of rows){
    const name=(p.name||'—')+' · '+p.pid+(p.exited?' ✓':'');
-   row(parent,name,p);
+   row(parent,name,p).classList.add('diagnostic-process');
   }
  }
  const labels=node('div','diagnostic-row diagnostic-columns');
- labels.append(node('span','',t('Процесс · PID')),node('span','','CPU'),node('span','',t('МиБ')));
+ labels.append(node('span','',t('Процесс · PID')),node('span','','CPU'),node('span','','GPU'),node('span','',t('МиБ')));
  fragment.append(clientBreakdown(point,open),labels);
- for(const [id,title] of groups){
-  const rows=point.rows.filter(p=>p.group===id);
+ // Итог и графики читают один снимок до округления. Статистика клиентов
+ // и промежуточные итоги групп в сумму ресурсов окна не входят.
+ row(fragment,t('Итого'),point).classList.add('diagnostic-total');
+ if(flat){
+  // Не меняем порядок в истории. Неизвестные значения идут после нулевых.
+  processes(fragment,[...point.rows].sort((a,b)=>
+   (b.cpu??-1)-(a.cpu??-1)||(b.rss??-1)-(a.rss??-1)||a.pid-b.pid));
+ }else{
+  const buckets=new Map(groups.map(([key])=>[key,[]])),other=[];
+  for(const p of point.rows)(buckets.get(p.group)||other).push(p);
+  for(const [id,title] of groups)renderGroup(id,title,buckets.get(id));
+  if(other.length)renderGroup('other',t('Другие процессы'),other);
+ }
+ function renderGroup(id,title,rows){
   const group=row(fragment,title,aggregate(rows,id==='git'||id==='terminal'||id==='agent'),id);
   if(id==='terminal'){
    const ids=[...new Set(rows.map(p=>p.tab))].sort((a,b)=>a-b);
@@ -112,10 +128,11 @@ function breakdown(container,point){
     processes(child,members);
    }
   }else if(id==='agent'){
-   for(const [key,name] of Object.entries({codex:'Codex',qwen:'Qwen Code',opencode:'OpenCode',deepseek:'DeepSeek'})){
+   for(const [key,name] of clients){
     const members=rows.filter(p=>p.agent===key);
     if(members.length)processes(row(group,name,aggregate(members),'agent-'+key),members);
    }
+   processes(group,rows.filter(p=>!clients.has(p.agent)));
   }else processes(group,rows);
   if(!rows.length)group.append(node('div','diagnostic-note',id==='webview'||id==='stroka'?t('Данные недоступны'):t('Нет процессов')));
  }
@@ -131,18 +148,19 @@ export function setupDiagnostics(panel,api,events){
   `<div class="diagnostic-scale"><span>${htmlT('−30 мин')}</span><span>−15</span><span>0</span></div>`+
   `<div class="diagnostic-selection"><time>—</time><button type="button">${htmlT('Сейчас')}</button></div>`+
   `<div class="diagnostic-tip" hidden></div><div class="diagnostic-partial" hidden>${htmlT('Неполные данные')}</div>`+
+  `<button type="button" class="diagnostic-all" aria-pressed="false">${htmlT('Все процессы')}</button>`+
   `<div class="diagnostic-list"></div><div class="diagnostic-note">${htmlT('100% CPU — одно ядро. Сумма RSS приблизительна, общие страницы могут учитываться несколько раз.')}</div>`;
  const find=selector=>panel.querySelector(selector);
  const graphs=find('.diagnostic-graphs'),list=find('.diagnostic-list'),tip=find('.diagnostic-tip');
- const charts=[chart('cpu','CPU'),chart('rss',t('Память · МиБ'))];
+ const charts=[chart('cpu','CPU'),chart('gpu','GPU'),chart('rss',t('Память · МиБ'))];
  graphs.append(...charts.map(c=>c.el));
- const current=find('button'),partial=find('.diagnostic-partial');
+ const current=find('.diagnostic-selection button'),partial=find('.diagnostic-partial'),all=find('.diagnostic-all');
  let enabled,visible,displayed,version=0,points=[],pinned=null,hover=null,chain=Promise.resolve();
  function overlay(p){
   hover=p?.time??null;
   for(const c of charts)c.cursor('hover',hover,points.at(-1)?.time);
   tip.hidden=!p;
-  if(p)tip.textContent=stamp(p.time)+' · '+cpu(p.cpu)+' · '+memory(p.rss)+t(' МиБ');
+  if(p)tip.textContent=describe(p);
  }
  function show(){
   const last=points.at(-1);
@@ -153,11 +171,11 @@ export function setupDiagnostics(panel,api,events){
   find('time').textContent=selected?stamp(selected.time):'—';
   graphs.setAttribute('aria-valuemax',String(Math.max(0,points.length-1)));
   graphs.setAttribute('aria-valuenow',String(Math.max(0,points.indexOf(selected))));
-  graphs.setAttribute('aria-valuetext',selected?stamp(selected.time)+' · '+cpu(selected.cpu)+' · '+memory(selected.rss)+t(' МиБ'):'—');
+  graphs.setAttribute('aria-valuetext',selected?describe(selected):'—');
   partial.hidden=!selected?.partial;
   for(const c of charts){c.value(selected);c.cursor('pin',pinned,last?.time);}
   if(!selected)list.textContent=t('Ожидание замера…');
-  else if(displayed!==selected)breakdown(list,selected);
+  else if(displayed!==selected)breakdown(list,selected,all.getAttribute('aria-pressed')==='true');
   displayed=selected;
  }
  function draw(){
@@ -184,6 +202,10 @@ export function setupDiagnostics(panel,api,events){
   plot.onclick=e=>{const p=nearest(e);if(p){pinned=p.time;show();}};
  }
  current.onclick=()=>{pinned=null;overlay(null);show();};
+ all.onclick=()=>{
+  all.setAttribute('aria-pressed',String(all.getAttribute('aria-pressed')!=='true'));
+  displayed=null;show();
+ };
  graphs.onkeydown=e=>{
   if(!points.length)return;
   const i=pinned==null?points.length-1:points.findIndex(p=>p.time===pinned);

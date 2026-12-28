@@ -1,14 +1,15 @@
 #diagnostics{width:var(--navigation-width,220px);max-width:calc(var(--ide-width,100vw) / 3);flex:none;min-height:0;overflow:auto;background:var(--surface);border-right:1px solid var(--border);padding:10px;font-size:12px;font-variant-numeric:tabular-nums;container-type:inline-size}
 #diagnostics [hidden],#diagnostics[hidden]{display:none}
 .diagnostic-title,.diagnostic-selection,.diagnostic-scale,.diagnostic-metric{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
-.diagnostic-title{margin-bottom:13px;font-size:13px}
+.diagnostic-title{margin-bottom:9px;font-size:13px}
 .diagnostic-title span,.diagnostic-scale,.diagnostic-note,.diagnostic-columns{color:var(--muted);font-size:11px}
 .diagnostic-graphs:focus-visible{outline:1px solid var(--accent);outline-offset:3px}
-.diagnostic-chart{--trace:var(--accent);margin-top:11px}
+.diagnostic-chart{--trace:var(--accent);margin-top:8px}
+.diagnostic-chart.gpu{--trace:color-mix(in srgb,#ea9133 70%,var(--text))}
 .diagnostic-chart.rss{--trace:color-mix(in srgb,#22ba93 75%,var(--text))}
 .diagnostic-metric{margin-bottom:4px}
 .diagnostic-metric strong{font-size:15px;font-weight:600;color:var(--trace)}
-.diagnostic-plot{height:clamp(54px,9vh,108px);background:var(--preview);border-radius:5px;position:relative;cursor:crosshair;overflow:hidden}
+.diagnostic-plot{height:clamp(36px,6.5vh,84px);background:var(--preview);border-radius:5px;position:relative;cursor:crosshair;overflow:hidden}
 .diagnostic-plot svg{width:100%;height:100%;display:block}
 .diagnostic-grid{fill:none;stroke:var(--border);stroke-width:.7;vector-effect:non-scaling-stroke}
 .diagnostic-stroke{stroke:var(--trace);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none}
@@ -19,13 +20,25 @@
 .diagnostic-scale{font-size:10px;margin-top:3px}
 .diagnostic-selection{margin-top:10px;padding-block:6px;border-top:1px solid var(--border)}
 .diagnostic-selection time{font-weight:600}
-.diagnostic-selection button{font-size:11px;background:var(--active);border:none;border-radius:4px;padding:4px 8px;color:var(--text)}
+.diagnostic-selection button,.diagnostic-all{font-size:11px;background:var(--active);border:none;border-radius:4px;padding:4px 8px;color:var(--text)}
+.diagnostic-all{display:flex;align-items:center;gap:6px;margin:2px 0 7px;cursor:pointer}
+.diagnostic-all::before{content:'';width:10px;height:7px;border-block:1px solid currentColor;background:linear-gradient(currentColor,currentColor) center/100% 1px no-repeat}
+.diagnostic-all:hover{background:var(--hover)}
+.diagnostic-all[aria-pressed=true]{color:var(--accent);box-shadow:inset 0 0 0 1px currentColor}
+.diagnostic-total{font-weight:600;background:var(--active);border-radius:3px}
+.diagnostic-total .diagnostic-name{padding-left:4px}
 .diagnostic-selection button:disabled{opacity:.65}
 .diagnostic-selection button:enabled:hover,.diagnostic-list summary:hover{background:var(--hover)}
 .diagnostic-tip{color:var(--accent);font-size:11px;margin:2px 0 6px}
 .diagnostic-partial{color:color-mix(in srgb,#e5982d 80%,var(--text));margin-bottom:6px}
-.diagnostic-row{display:grid;grid-template-columns:minmax(0,1fr) 4.7em 4.2em;align-items:center;gap:2px;min-height:25px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent);text-align:right;font-size:11px}
-.diagnostic-row>:first-child{text-align:left;overflow-wrap:anywhere;min-width:0}
+/* В узкой панели название идёт над тремя счётчиками. Ширина столбцов
+   совпадает у заголовка, групп и процессов, включая вложенные строки. */
+.diagnostic-row{display:grid;grid-template-columns:1.15fr 1fr 1fr;align-items:center;gap:2px;padding:3px 0;min-height:25px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent);text-align:right;overflow-wrap:anywhere;font-size:11px}
+.diagnostic-row>:first-child{grid-column:1/-1;text-align:left;min-width:0}
+@container(min-width:255px){
+ .diagnostic-row{grid-template-columns:minmax(0,1fr) 5.2em 4.8em 5em}
+ .diagnostic-row>:first-child{grid-column:auto}
+}
 .diagnostic-list summary{cursor:pointer;list-style:none;font-weight:600}
 .diagnostic-list summary::-webkit-details-marker{display:none}
 .diagnostic-list summary .diagnostic-name:before{content:'›';display:inline-block;width:10px;text-align:center;margin-right:2px;color:var(--muted)}
@@ -34,11 +47,9 @@
 .diagnostic-list details details>div .diagnostic-name{padding-left:16px}
 .diagnostic-note{line-height:1.45;margin:8px 0}
 @container(max-width:205px){
- .diagnostic-row{grid-template-columns:minmax(0,1fr) 4em 3.7em;font-size:10px}
+ .diagnostic-row{font-size:10px}
  .diagnostic-title{font-size:12px}
  .diagnostic-metric strong{font-size:13px}
- .diagnostic-list details>div.diagnostic-row{grid-template-columns:1fr 1fr}
- .diagnostic-list details>div .diagnostic-name{grid-column:span 2}
 }
 @media(max-width:800px){#diagnostics{width:var(--navigation-width,170px);padding:6px}}
 .diagnostic-clients{margin:2px 0 11px}

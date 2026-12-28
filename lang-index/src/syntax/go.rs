@@ -1,8 +1,69 @@
 use super::*;
 
+// В Go проверку контракта часто пишут как var _ api.Reader = (*File)(nil)
+// или var _ Reader = &File{}. Это подсказка для стрелки в текущем буфере.
+// При переходе соответствие всему набору методов проверяется по индексу.
+fn assertion<'a>(spec: Node<'a>, src: &'a str) -> Option<(&'a str, &'a str)> {
+    let contract = field(spec, "type")?;
+    if raw(field(spec, "name")?, src) != "_"
+        || !matches!(contract.kind(), "type_identifier" | "qualified_type")
+    {
+        return None;
+    }
+    let value = field(spec, "value")?.named_child(0)?;
+    let ty = match value.kind() {
+        "call_expression" => {
+            let function = field(value, "function")?;
+            let args = field(value, "arguments")?;
+            if function.kind() != "parenthesized_expression"
+                || args.named_child_count() != 1
+                || args.named_child(0)?.kind() != "nil"
+            {
+                return None;
+            }
+            let pointer = function.named_child(0)?;
+            if raw(field(pointer, "operator")?, src) != "*" {
+                return None;
+            }
+            field(pointer, "operand")?
+        }
+        "composite_literal" => field(value, "type")?,
+        "unary_expression" if raw(field(value, "operator")?, src) == "&" => {
+            let literal = field(value, "operand")?;
+            if literal.kind() != "composite_literal" {
+                return None;
+            }
+            field(literal, "type")?
+        }
+        _ => return None,
+    };
+    let name = raw(ty, src);
+    let base = raw(contract, src);
+    (matches!(ty.kind(), "identifier" | "type_identifier") && name != base && name.len() <= 512)
+        .then_some((name, base))
+}
+
 pub(super) fn visit(unit: &mut Unit<'_>, node: Node<'_>) -> bool {
     let src = unit.text;
     match node.kind() {
+        "source_file" if unit.interfaces_only => {
+            // Проверка может стоять ниже объявления. Обходим только var верхнего
+            // уровня, не заглядывая в тела функций, литералы и комментарии.
+            for var in node
+                .named_children(&mut node.walk())
+                .filter(|n| n.kind() == "var_declaration")
+            {
+                let vars = child(var, "var_spec_list").unwrap_or(var);
+                for spec in vars.named_children(&mut vars.walk()) {
+                    if let Some((name, base)) = assertion(spec, src)
+                        && unit.imports.len() < MAX_SYMBOLS
+                    {
+                        unit.imports.insert(name.into(), limited(base));
+                    }
+                }
+            }
+            true
+        }
         "package_clause" => {
             if let Some(name) = node.named_child(0) {
                 unit.symbols.package = limited(raw(name, src));
@@ -21,7 +82,13 @@ pub(super) fn visit(unit: &mut Unit<'_>, node: Node<'_>) -> bool {
                 "struct_type" => "struct",
                 _ => "type",
             };
+            let asserted = unit.interfaces_only
+                && kind != "interface"
+                && unit.imports.contains_key(raw(name, src));
             if let Some(d) = unit.emit(node, name, kind, String::new(), kind != "interface") {
+                if asserted {
+                    d.symbol.direction = "up";
+                }
                 // У типа в Go нет поля body: в индекс попадает только заголовок.
                 d.symbol.signature = format!("type {} {kind}", d.symbol.name);
                 if kind == "interface" {

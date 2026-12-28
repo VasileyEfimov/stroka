@@ -4,7 +4,10 @@ import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 import {localizedManual} from './help/index.js';
 
-globalThis.window = new JSDOM('').window;
+// Для рендера нужен глобальный DOM при импорте. Сам тест использует своё
+// окно даже после очистки временного window в соседнем тесте.
+const {window} = new JSDOM('');
+globalThis.window = window;
 const {renderMarkdown, markdownLink, markdownHeading} = await import('./markdown.js');
 
 // Пути входных текстов и команды справки повторяют границу с main.js.

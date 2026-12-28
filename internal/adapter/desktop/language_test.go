@@ -85,6 +85,14 @@ func TestLanguageMenusAndDialogs(t *testing.T) {
 				root.Items[2].SubMenu.Items[0].Label != i18n.T(lang.code, "Масштаб IDE") {
 				t.Fatal("потеряны настройки или команды вида")
 			}
+			preview := settings.SubMenu.Items[5]
+			if preview.Label != i18n.T(lang.code, "Отключить превью") || !preview.IsCheckbox() || preview.Checked || preview.Click == nil {
+				t.Fatal("нет флажка стартовой заставки", preview.Label)
+			}
+			a.Commands().SetMenuChecks([]string{"disableStartupPreview"})
+			if !a.Menu().Items[4].SubMenu.Items[5].Checked {
+				t.Fatal("галочка отключения заставки не восстановлена")
+			}
 			var command string
 			testMenu := menu.NewMenu()
 			a.languageMenu(testMenu, func(key string) { command = key })

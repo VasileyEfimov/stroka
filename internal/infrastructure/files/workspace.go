@@ -95,7 +95,14 @@ func workspacePath(root, rel string) (string, error) {
 	return current, nil
 }
 func validPlainName(name string) error {
-	if name == "" || name == "." || name == ".." || strings.TrimSpace(name) != name || strings.HasSuffix(name, ".") || strings.ContainsAny(name, "/\\<>:\"|?*") {
+	return checkFileName(name, true)
+}
+
+func checkFileName(name string, portable bool) error {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
+		return errors.New("укажите допустимое имя без пути")
+	}
+	if portable && (strings.TrimSpace(name) != name || strings.HasSuffix(name, ".") || strings.ContainsAny(name, "<>:\"|?*")) {
 		return errors.New("укажите допустимое имя без пути")
 	}
 	for _, r := range name {
@@ -103,9 +110,11 @@ func validPlainName(name string) error {
 			return errors.New("недопустимое имя")
 		}
 	}
-	base := strings.ToUpper(strings.SplitN(name, ".", 2)[0])
-	if base == "CON" || base == "PRN" || base == "AUX" || base == "NUL" || (len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' && base[3] <= '9') {
-		return errors.New("имя зарезервировано ОС")
+	if portable {
+		base := strings.ToUpper(strings.SplitN(name, ".", 2)[0])
+		if base == "CON" || base == "PRN" || base == "AUX" || base == "NUL" || (len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' && base[3] <= '9') {
+			return errors.New("имя зарезервировано ОС")
+		}
 	}
 	if len(name) > 255 {
 		return errors.New("слишком длинное имя")
@@ -375,6 +384,12 @@ func (w *Workspace) refresh(root string, repair bool) (domain.Workspace, error) 
 			}
 		}
 	}
+	// После группового переноса и удаления в корне и корзине могут быть
+	// тысячи файлов. Порядок и подписи ищем по ключу за один обход.
+	ranks := make(map[string]int, len(order))
+	for i := len(order) - 1; i >= 0; i-- {
+		ranks[order[i]] = i
+	}
 	rank := func(name string) int {
 		if name == "Общее" {
 			return -1
@@ -382,10 +397,8 @@ func (w *Workspace) refresh(root string, repair bool) (domain.Workspace, error) 
 		if name == "Корзина" {
 			return 1000000
 		}
-		for i, v := range order {
-			if v == name {
-				return i
-			}
+		if i, ok := ranks[name]; ok {
+			return i
 		}
 		return 999999
 	}
@@ -395,11 +408,13 @@ func (w *Workspace) refresh(root string, repair bool) (domain.Workspace, error) 
 		n := &state.Nodes[i]
 		order = append(order, n.Path)
 		if n.Path == "Корзина" {
+			names := make(map[string]string, len(state.Trash))
+			for _, item := range state.Trash {
+				names["Корзина/"+item.ID] = filepath.Base(item.Original)
+			}
 			for j := range n.Children {
-				for _, item := range state.Trash {
-					if n.Children[j].Path == "Корзина/"+item.ID {
-						n.Children[j].Name = filepath.Base(item.Original)
-					}
+				if name, ok := names[n.Children[j].Path]; ok {
+					n.Children[j].Name = name
 				}
 			}
 		}
@@ -490,17 +505,7 @@ func (w *Workspace) Change(root, action, rel, name string) (domain.Workspace, er
 			if _, err := entryPath(root, name, false); err != nil {
 				return empty, err
 			}
-			base := filepath.Base(rel)
-			if strings.HasPrefix(rel, "Корзина/") && strings.Count(rel, "/") == 1 {
-				data, err := readWorkspaceData(filepath.Join(root, "Корзина", ".stroka-trash-"+base))
-				var item domain.TrashEntry
-				if err == nil && json.Unmarshal(data, &item) == nil && item.ID == base {
-					candidate := filepath.Base(item.Original)
-					if validWorkspaceName(candidate) == nil {
-						base = candidate
-					}
-				}
-			}
+			base := moveName(root, rel)
 			destination = filepath.ToSlash(filepath.Join(name, base))
 		}
 		if strings.HasPrefix(destination, rel+"/") || destination == rel {
@@ -548,33 +553,7 @@ func (w *Workspace) Change(root, action, rel, name string) (domain.Workspace, er
 		if reservedWorkspacePath(filepath.ToSlash(rel)) || rel == "Общее" {
 			return empty, errors.New("служебный каталог нельзя удалить")
 		}
-		if _, e = os.Lstat(path); e != nil {
-			return empty, e
-		}
-		trash, e := workspacePath(root, "Корзина")
-		if e != nil {
-			return empty, e
-		}
-		if e = os.MkdirAll(trash, 0700); e != nil {
-			return empty, e
-		}
-		id := fmt.Sprint(time.Now().UnixNano())
-		target := filepath.Join(trash, id)
-		info, err := os.Stat(path)
-		if err != nil {
-			return empty, err
-		}
-		item := domain.TrashEntry{ID: id, Original: filepath.ToSlash(rel), Size: info.Size(), Modified: info.ModTime().UnixNano()}
-		data, _ := json.Marshal(item)
-		meta := filepath.Join(trash, ".stroka-trash-"+id)
-		if e = (Local{}).CreateFile(meta); e != nil {
-			return empty, e
-		}
-		if e = (Local{}).Write(meta, data); e != nil {
-			return empty, e
-		}
-		if e = moveExclusive(path, target); e != nil {
-			os.Remove(meta)
+		if e = trashManaged(root, rel, path); e != nil {
 			return empty, e
 		}
 	} else if action == "restore-node" {
@@ -683,60 +662,130 @@ func (w *Workspace) Change(root, action, rel, name string) (domain.Workspace, er
 	}
 	return w.afterChange(root)
 }
+
+// В корзине имя на диске является идентификатором. При ручном переносе
+// берём прежнее имя только из подходящей записи восстановления.
+func moveName(root, rel string) string {
+	base := filepath.Base(rel)
+	if strings.HasPrefix(rel, "Корзина/") && strings.Count(rel, "/") == 1 {
+		data, err := readWorkspaceData(filepath.Join(root, "Корзина", ".stroka-trash-"+base))
+		var item domain.TrashEntry
+		if err == nil && json.Unmarshal(data, &item) == nil && item.ID == base {
+			candidate := filepath.Base(item.Original)
+			if validWorkspaceName(candidate) == nil {
+				base = candidate
+			}
+		}
+	}
+	return base
+}
+
+func trashManaged(root, rel, path string) error {
+	info, e := os.Lstat(path)
+	if e != nil {
+		return e
+	}
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return errors.New("нужен обычный файл или каталог без ссылки")
+	}
+	trash, e := workspacePath(root, "Корзина")
+	if e != nil {
+		return e
+	}
+	if e = os.MkdirAll(trash, 0700); e != nil {
+		return e
+	}
+	id := fmt.Sprint(time.Now().UnixNano())
+	target := filepath.Join(trash, id)
+	item := domain.TrashEntry{ID: id, Original: filepath.ToSlash(rel), Size: info.Size(), Modified: info.ModTime().UnixNano()}
+	data, _ := json.Marshal(item)
+	meta := filepath.Join(trash, ".stroka-trash-"+id)
+	if e = (Local{}).CreateFile(meta); e != nil {
+		return e
+	}
+	if e = (Local{}).Write(meta, data); e != nil {
+		os.Remove(meta)
+		return e
+	}
+	if e = moveExclusive(path, target); e != nil {
+		os.Remove(meta)
+		return e
+	}
+	return nil
+}
+
 func (w *Workspace) Import(root, source, parent, name string, move bool) (domain.Workspace, error) {
 	empty := domain.Workspace{}
 	if _, err := entryPath(root, parent, w.isPlain(root)); err != nil {
 		return empty, err
-	}
-	validate := validWorkspaceName
-	if w.isPlain(root) {
-		validate = validPlainName
-	}
-	if e := validate(name); e != nil {
-		return empty, e
-	}
-	target := filepath.Join(parent, name)
-	if protectedEntryTarget(target, w.isPlain(root)) {
-		return empty, errors.New("служебный каталог защищён")
 	}
 	dir, e := openWorkspaceRoot(root)
 	if e != nil {
 		return empty, e
 	}
 	defer dir.Close()
+	if e = w.importFile(dir, source, parent, name, move); e != nil {
+		return empty, e
+	}
+	if w.isPlain(root) {
+		w.expandParents(parent)
+	}
+	return w.afterChange(root)
+}
+
+// Один и тот же импорт обслуживает вкладку и перенос файлов из ОС.
+// У внешнего перетаскивания нет права удалять исходник.
+func (w *Workspace) importFile(dir *os.Root, source, parent, name string, move bool) error {
+	root := dir.Name()
+	// При копировании под исходным именем в подключённую папку сохраняем
+	// допустимые в Unix символы, например вопросительный знак. Для нового
+	// имени и управляемого пространства остаются правила переносимых имён.
+	var nameErr error
+	if w.isPlain(root) {
+		nameErr = checkFileName(name, os.PathSeparator != '/' || name != filepath.Base(source) || move)
+	} else {
+		nameErr = validWorkspaceName(name)
+	}
+	if nameErr != nil {
+		return nameErr
+	}
+	target := filepath.Join(parent, name)
+	if protectedEntryTarget(target, w.isPlain(root)) {
+		return errors.New("служебный каталог защищён")
+	}
 	if !filepath.IsAbs(source) {
-		return empty, errors.New("исходный файл должен иметь абсолютный путь")
+		return errors.New("исходный файл должен иметь абсолютный путь")
 	}
 	sourceInfo, e := os.Lstat(source)
 	if e != nil {
-		return empty, e
+		return e
 	}
 	if !sourceInfo.Mode().IsRegular() {
-		return empty, errors.New("исходник должен быть обычным файлом без ссылки")
+		return errors.New("исходник должен быть обычным файлом без ссылки")
 	}
 	real, e := filepath.EvalSymlinks(source)
 	if e != nil {
-		return empty, e
+		return e
 	}
 	rel, e := filepath.Rel(root, real)
 	if e == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return empty, errors.New("файл уже находится в пространстве")
+		return errors.New("файл уже находится в пространстве")
 	}
 	input, e := os.OpenFile(source, os.O_RDONLY|copyOpenFlags, 0)
 	if e != nil {
-		return empty, e
+		return e
 	}
 	defer input.Close()
 	info, e := input.Stat()
 	if e != nil || !info.Mode().IsRegular() || !os.SameFile(info, sourceInfo) {
-		return empty, errors.New("нужен обычный файл")
+		return errors.New("нужен обычный файл")
 	}
 	output, e := dir.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if os.IsExist(e) {
-		return empty, errors.New("CONFLICT: имя уже занято; выберите другое имя или отмените")
+		return errors.New("CONFLICT: имя уже занято; выберите другое имя или отмените")
 	}
 	if e != nil {
-		return empty, e
+		return e
 	}
 	n, e := io.Copy(output, io.LimitReader(input, info.Size()+1))
 	if e == nil && n != info.Size() {
@@ -751,21 +800,18 @@ func (w *Workspace) Import(root, source, parent, name string, move bool) (domain
 	}
 	if e != nil {
 		dir.Remove(target)
-		return empty, e
+		return e
 	}
 	if move {
 		current, err := os.Lstat(source)
 		if err != nil || !os.SameFile(info, current) || info.Size() != current.Size() || !info.ModTime().Equal(current.ModTime()) {
-			return empty, errors.New("копия создана, исходник изменился и не был удалён")
+			return errors.New("копия создана, исходник изменился и не был удалён")
 		}
 		if e = os.Remove(source); e != nil {
-			return empty, fmt.Errorf("копия создана, исходник не удален: %w", e)
+			return fmt.Errorf("копия создана, исходник не удален: %w", e)
 		}
 	}
-	if w.isPlain(root) {
-		w.expandParents(parent)
-	}
-	return w.afterChange(root)
+	return nil
 }
 
 // Ошибка обновления метаданных не отменяет уже выполненную операцию диска.

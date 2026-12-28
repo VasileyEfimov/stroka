@@ -31,6 +31,7 @@ type Symbol struct {
 	Path      string `json:"path"`
 	Name      string `json:"name"`
 	Kind      string `json:"kind"`
+	Direction string `json:"direction,omitempty"`
 	Owner     string `json:"owner"`
 	Signature string `json:"signature"`
 	Start     int    `json:"start"`
@@ -79,7 +80,7 @@ func validPath(path string) bool {
 
 func (q Request) validate() error {
 	switch q.Kind {
-	case "search", "outline", "definition", "implementation":
+	case "search", "outline", "definition", "implementation", "parent", "usages":
 	case "interfaces":
 		if len(q.Overlays) != 0 {
 			return errors.New("недопустимый путь изменённой вкладки")
@@ -175,8 +176,35 @@ func (q Request) validateResult(result Result) error {
 			item.Line < 1 || q.Kind == "outline" && item.Path != q.Path {
 			return errors.New("неверные данные символа в индексе")
 		}
+		if q.Kind == "usages" {
+			width := 0
+			for _, r := range item.Name {
+				width += utf16.RuneLen(r)
+			}
+			if item.Kind != "usage" || item.End > 8<<20 || item.End-item.Start != width {
+				return errors.New("неверные координаты использования в индексе")
+			}
+		}
 	}
 	return nil
+}
+
+// Обе стрелки относятся к одному диапазону. Отсутствие направления
+// у интерфейса или метода означает привычный переход к реализациям.
+func (s Symbol) validMarker() bool {
+	switch s.Direction {
+	case "", "up", "down", "both":
+	default:
+		return false
+	}
+	switch s.Kind {
+	case "interface", "method", "class", "struct", "enum", "record", "type":
+		return s.Name != "" && s.Name != "->"
+	case "lambda":
+		return s.Name == "->" && s.Direction == "up" && strings.EqualFold(filepath.Ext(s.Path), ".java")
+	default:
+		return false
+	}
 }
 
 // Rust отдаёт объявления в порядке исходника. Сверяем границы и имена
@@ -198,8 +226,7 @@ func (q Request) validInterfaces(items []Symbol) bool {
 		return units == offset
 	}
 	for _, item := range items {
-		if item.Path != q.Path || (item.Kind != "interface" && item.Kind != "method") ||
-			item.Name == "" || !advance(item.Start) || line != item.Line {
+		if item.Path != q.Path || !item.validMarker() || !advance(item.Start) || line != item.Line {
 			return false
 		}
 		begin := pos

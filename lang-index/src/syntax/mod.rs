@@ -9,6 +9,7 @@ mod rust;
 mod script;
 mod swift;
 mod target;
+mod usages;
 mod web;
 
 use crate::{
@@ -16,7 +17,7 @@ use crate::{
     model::{Declaration, FileSymbols, Language, MAX_SYMBOLS, Symbol},
 };
 pub(crate) use target::Target;
-use tree_sitter::{Node, Parser};
+use tree_sitter::{Node, Parser, Tree};
 
 #[derive(Default)]
 pub(crate) struct Analyzer {
@@ -31,12 +32,13 @@ impl Analyzer {
         text: &str,
         offset: Option<usize>,
     ) -> Result<(FileSymbols, Option<Target>)> {
-        let (unit, target) = self.analyze(path, text, offset, false)?;
+        let (unit, tree) = self.analyze(path, text, false)?;
+        let target = offset.and_then(|pos| target::find(&unit, tree.root_node(), pos));
         Ok((unit.symbols, target))
     }
 
     pub(crate) fn interfaces(&mut self, path: &str, text: &str) -> Result<(FileSymbols, bool)> {
-        let (unit, _) = self.analyze(path, text, None, true)?;
+        let (unit, _) = self.analyze(path, text, true)?;
         Ok((unit.symbols, unit.truncated))
     }
 
@@ -44,9 +46,8 @@ impl Analyzer {
         &mut self,
         path: &str,
         text: &'a str,
-        offset: Option<usize>,
         interfaces_only: bool,
-    ) -> Result<(Unit<'a>, Option<Target>)> {
+    ) -> Result<(Unit<'a>, Tree)> {
         let lang = Language::from_path(path).ok_or("язык не поддерживается")?;
         if self.language != Some(lang) {
             let grammar = match lang {
@@ -123,8 +124,8 @@ impl Analyzer {
             }
             while !cursor.goto_next_sibling() {
                 if !cursor.goto_parent() {
-                    let target = offset.and_then(|pos| target::find(&unit, root, pos));
-                    return Ok((unit, target));
+                    drop(cursor);
+                    return Ok((unit, tree));
                 }
             }
         }
@@ -181,12 +182,22 @@ fn type_name(mut node: Node<'_>, text: &str) -> String {
             | "scoped_type_identifier"
             | "scoped_identifier"
             | "member_expression" => {
-                let Some(next) = field(node, "name").or_else(|| field(node, "property")) else {
+                let Some(next) = field(node, "name")
+                    .or_else(|| field(node, "property"))
+                    .or_else(|| {
+                        if node.kind() == "scoped_type_identifier" {
+                            node.named_child(node.named_child_count().checked_sub(1)? as u32)
+                        } else {
+                            None
+                        }
+                    })
+                else {
                     break;
                 };
                 node = next;
             }
             "pointer_type"
+            | "reference_type"
             | "generic_type"
             | "type_annotation"
             | "type"
@@ -214,6 +225,12 @@ fn is_function(node: Node<'_>) -> bool {
 
 impl Unit<'_> {
     fn owner(&self, node: Node<'_>) -> String {
+        if self.lang == Language::Rust
+            && let Some(parent) = ancestor(node, &["impl_item"])
+            && let Some(ty) = field(parent, "type")
+        {
+            return type_name(ty, self.text);
+        }
         let types = match self.lang {
             Language::Go => &["type_spec", "type_alias"][..],
             Language::Java => &[
@@ -262,12 +279,22 @@ impl Unit<'_> {
         concrete: bool,
     ) -> Option<&mut Declaration> {
         if self.interfaces_only {
-            let interface = kind == "interface" && node.kind() != "annotation_type_declaration";
-            let method = kind == "method"
-                && (!concrete && !matches!(self.lang, Language::Go | Language::Java)
-                    || node.kind() == "method_elem"
-                    || node.parent().is_some_and(|p| p.kind() == "interface_body"));
-            if !(interface || method && !owner.is_empty()) {
+            // Оставляем только кандидатов для поля номеров строк. Связи
+            // типа и метода станут известны после разбора всего документа.
+            if !matches!(
+                kind,
+                "interface"
+                    | "class"
+                    | "struct"
+                    | "enum"
+                    | "record"
+                    | "type"
+                    | "impl"
+                    | "method"
+                    | "lambda"
+            ) || node.kind() == "annotation_type_declaration"
+                || kind == "method" && owner.is_empty()
+            {
                 return None;
             }
             if self.symbols.entries.len() >= MAX_SYMBOLS || raw(name, self.text).len() > 512 {
@@ -304,6 +331,7 @@ impl Unit<'_> {
                 start: self.utf16,
                 end: self.utf16 + id.encode_utf16().count(),
                 line: name.start_position().row + 1,
+                direction: "",
             },
             params: parameters(node, self.lang, self.text),
             concrete,

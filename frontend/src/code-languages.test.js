@@ -21,7 +21,12 @@ test('навигация по коду — все расширения инде�
 test('стрелки интерфейса — учитываются маркеры конкретного языка',()=>{
  for(const [suffixes,marker] of [
   ['go java ts mts cts tsx cs kt kts','interface'],['php','INTERFACE'],['swift','protocol'],
-  ['ts mts cts tsx cs kt kts php dart','abstract class'],['rs','trait'],['cc cpp cxx h hpp hh hxx','virtual'],
+  ['java ts mts cts tsx cs kt kts php dart','abstract class'],['rs','trait'],['cc cpp cxx h hpp hh hxx','virtual'],
+  ['java js jsx cjs mjs ts tsx php dart','class Local extends Store {}'],
+  ['java ts tsx php dart','class Local implements Store {}'],['java','Store s = x -> log(x);'],['java','@Override'],
+  ['kt kts cs swift cc cpp h','class Local : Store {}'],['rs','impl Store for Local {}'],
+  ['py pyi pyw','class Local(Store):'],['rb','class Local < Store'],
+  ['go','var _ Store = (*Local)(nil)'],['go','var (\n _ Store = Local{}\n)'],
  ]){
   for(const ext of suffixes.split(' ')){
    const pattern=analysisLanguage('app.'+ext).marker;
@@ -29,7 +34,7 @@ test('стрелки интерфейса — учитываются марке�
    assert.ok(!pattern.test('protocols interfaces virtualized traits abstracted'),ext);
   }
  }
- for(const ext of ['c','js','jsx','py','rb','sql','sh','lua','html','css']){
+ for(const ext of ['c','sql','sh','lua','html','css']){
   assert.ok(!analysisLanguage('test.'+ext).marker,ext);
  }
 });

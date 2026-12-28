@@ -20,6 +20,7 @@ import (
 
 // App переводит вызовы Wails в независимые от GUI сценарии документов.
 type App struct {
+	showWindow         sync.Once
 	clients            Clients
 	imagesMu           sync.Mutex
 	pastedImages       []string
@@ -74,7 +75,17 @@ func New(documents *usecase.Documents, session *usecase.Session, navigation *use
 	}
 	return app
 }
-func (a *App) Startup(ctx context.Context) { a.ctx = ctx }
+func (a *App) Startup(ctx context.Context, frame func()) {
+	a.ctx = ctx
+	runtime.EventsOnce(ctx, "startup:splash", func(...interface{}) { frame(); a.ShowWindow(ctx) })
+}
+
+// Событие заставки обычно приходит первым. OnDomReady страхует запуск
+// без раннего скрипта. Повторный показ мог бы перехватить фокус у другого окна.
+func (a *App) ShowWindow(ctx context.Context) {
+	a.showWindow.Do(func() { runtime.WindowShow(ctx) })
+}
+
 func (a *App) open() (*domain.Document, error) {
 	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: a.t("Открыть документ"), ShowHiddenFiles: true, Filters: []runtime.FileFilter{{DisplayName: a.t("Все файлы"), Pattern: "*"}, {DisplayName: a.t("Документы Stroka"), Pattern: "*.md;*.markdown;*.puml;*.stroka"}, {DisplayName: a.t("Изображения"), Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp;*.ico;*.svg"}, {DisplayName: a.t("Текстовые файлы"), Pattern: "*.txt;*.log;*.json;*.yaml;*.yml;*.xml;*.csv;*.go;*.java;*.js;*.css"}}})
 	if err != nil || path == "" {
@@ -158,7 +169,7 @@ func (a *App) menu(gitEnabled bool) *menu.Menu {
 			{"Назад по коду", "codeBack"}, {"Вперёд по коду", "codeForward"}}},
 		{"view", "Вид", [][2]string{{"Эффекты окна…", "appearance"}, {"Параметры диаграммы…", "diagramSettings"}, {"Редактирование", "edit"}, {"Разделённый экран", "split"}, {"Просмотр", "preview"}, {"Показать/скрыть миникарту редактора", "toggleMinimap"}, {"Показать/скрыть миникарту пространства", "toggleWorkspaceMinimap"}, {"Показать/скрыть навигацию", "toggleNavigation"}, {"Показать/скрыть календарь", "toggleCalendar"}, {"Показать/скрыть диагностику", "toggleDiagnostics"}, {"Показать/скрыть шпаргалки", "toggleSheets"}}},
 		{"git", "Git", [][2]string{{"Ветки и теги…", "gitBranches"}, {"Fetch…", "gitFetch"}, {"Log и Console", "gitLog"}, {"Clone…", "gitClone"}, {"Merge…", "gitMerge"}, {"Rollback…", "gitRollback"}, {"Pull…", "gitPull"}, {"Commit…", "gitCommit"}, {"Push…", "gitPush"}}},
-		{"settings", "Настройки", [][2]string{{"Имя агента…", "agentName"}, {"Показать вводный ролик", "showTour"}, {"Анализ кода", "codeAnalysis"}, {"Системные логи", "systemLog"}, {"Автосохранение каждые 30 секунд", "autosave30"}, {"Автосохранение каждую минуту", "autosave60"}, {"Без автосохранения", "autosaveOff"}, {"Поддержка экранного диктора в терминале", "terminalReader"}}},
+		{"settings", "Настройки", [][2]string{{"Имя агента…", "agentName"}, {"Показать вводный ролик", "showTour"}, {"Отключить превью", "disableStartupPreview"}, {"Анализ кода", "codeAnalysis"}, {"Системные логи", "systemLog"}, {"Автосохранение каждые 30 секунд", "autosave30"}, {"Автосохранение каждую минуту", "autosave60"}, {"Без автосохранения", "autosaveOff"}, {"Поддержка экранного диктора в терминале", "terminalReader"}}},
 		{"help", "Справка", [][2]string{{"Инструкция пользователя", "manual"}, {"Инструкция Git", "gitManual"}, {"Базы данных", "databaseManual"}, {"Kafka", "kafkaManual"}, {"Kubernetes", "kubernetesManual"}, {"Инструкция по агенту", "agentManual"}, {"Архитектура агентов", "agentArchitecture"}, {"О программе", "about"}}},
 	}
 	add := func(sub *menu.Menu, label, command string) *menu.MenuItem {
@@ -166,7 +177,7 @@ func (a *App) menu(gitEnabled bool) *menu.Menu {
 		switch command {
 		case "edit", "split", "preview", "toggleMinimap", "toggleWorkspaceMinimap", "toggleNavigation",
 			"toggleCalendar", "toggleDiagnostics", "toggleSheets", "terminalReader", "systemLog", "gitLog",
-			"codeAnalysis", "autosave30", "autosave60", "autosaveOff":
+			"disableStartupPreview", "codeAnalysis", "autosave30", "autosave60", "autosaveOff":
 			return sub.AddCheckbox(label, a.checked[command], nil, click)
 		}
 		return sub.AddText(label, nil, click)
@@ -405,6 +416,9 @@ func (c *Commands) WorkspaceReplace(root string, match domain.WorkspaceMatch, ph
 func (c *Commands) WorkspaceRefresh() (domain.Workspace, error) { return c.app.workspaces.Refresh() }
 func (c *Commands) WorkspaceChange(action, path, name string) (domain.Workspace, error) {
 	return c.app.workspaces.Change(action, path, name)
+}
+func (c *Commands) WorkspaceBatch(root, action string, paths []string, parent string) (domain.WorkspaceBatchResult, error) {
+	return c.app.workspaces.Batch(root, action, paths, parent)
 }
 func (c *Commands) WorkspaceImport(source, parent, name string, move bool) (domain.Workspace, error) {
 	return c.app.workspaces.Import(source, parent, name, move)

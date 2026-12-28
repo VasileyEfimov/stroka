@@ -116,6 +116,55 @@ test('имя агента в подсказке значка, чате и уве
  }finally{window.close();}
 });
 
+test('Отключить превью — общая отметка в двух меню и настройках, независимая от вводного ролика',async()=>{
+ const key='stroka.disable-startup-preview',tour='stroka.hide-startup-tour';
+ const name='disableStartupPreview',updates=[];
+ const {window,doc,click}=setup({SetMenuChecks:async items=>updates.push(items.includes(name))},{[tour]:'true'});
+ const q=selector=>doc.querySelector(selector);
+ const item=q('nav [data-command=disableStartupPreview]');
+ const check=async disabled=>{
+  await tick();
+  assert.equal(item.getAttribute('aria-pressed'),String(disabled));
+  assert.equal(updates.at(-1),disabled);
+  assert.equal(window.localStorage.getItem(key),disabled?'true':null);
+  assert.equal(window.localStorage.getItem(tour),'true');
+ };
+ try{
+  assert.equal(item.textContent,'Отключить превью');
+  await check(false);
+  click(name);await check(true);
+  const next=setup({},{[key]:window.localStorage.getItem(key)},undefined,true);
+  try{
+   assert.equal(next.doc.querySelector('[data-command=disableStartupPreview]').getAttribute('aria-pressed'),'true');
+   assert.ok(next.doc.querySelector('#startup-tour[open]'));
+  }finally{next.window.close();}
+  await window.nativeCommand(name);await check(false);
+  await window.nativeCommand('preferences');
+  q('#prefs-tab-preview').click();
+  assert.equal(q('#prefs-preview').hidden,false);
+  const box=q('#prefs-preview #prefs-disableStartupPreview');
+  assert.equal(box.checked,false);
+  box.click();await check(false);
+  q('.prefs-apply').click();await check(true);
+  let plays=0;
+  window.addEventListener('stroka:preview-startup',()=>plays++);
+  q('#prefs-play-preview').click();
+  assert.equal(plays,1);
+  assert.equal(box.checked,true);
+  await check(true);
+  const splash=doc.createElement('dialog');
+  splash.id='startup-splash';
+  doc.body.append(splash);
+  q('#preferences').dispatchEvent(new window.Event('cancel',{cancelable:true}));
+  assert.ok(q('#preferences').open);
+  splash.remove();
+  box.click();q('.prefs-cancel').click();await check(true);
+  window.localStorage.removeItem(key);
+  window.dispatchEvent(new window.StorageEvent('storage',{key}));
+  await check(false);
+ }finally{window.close();}
+});
+
 test('вводный ролик можно скрыть при запуске и один раз воспроизвести без изменения выбора',()=>{
  const key='stroka.hide-startup-tour';
  const first=setup({}, {},undefined,true);
@@ -8187,6 +8236,7 @@ test('навигация по коду — Ctrl над SQL, HTML и CSS без �
   {path:'/ws/data.sql',text:"SELECT * FROM clients WHERE name='clients'; -- clients"},
   {path:'/ws/page.htm',text:'<div class="card title-row" title="another">hello</div>'},
   {path:'/ws/site.css',text:'.title-row { color: red; }'},
+  {path:'/ws/Job.java',text:'class Job { Task task = x -> x; String s = "->"; }'},
  ];
  const {window,editor,doc,selected}=await navigationTest({},documents);
  try{
@@ -8222,6 +8272,9 @@ test('навигация по коду — Ctrl над SQL, HTML и CSS без �
   assert.ok(!move('another'));assert.ok(!move('hello'));
   doc.querySelectorAll('#tabs [role=tab]')[2].click();await tick();
   move('title-row');assert.equal(code.querySelector('.code-hover-link').textContent,'title-row');
+  doc.querySelectorAll('#tabs [role=tab]')[3].click();await tick();
+  assert.ok(move('->'));assert.equal(measured.at(-1),'->');
+  assert.ok(!move('"->"'));
  }finally{window.close();}
 });
 
@@ -8644,6 +8697,99 @@ test('стрелки интерфейса — один переход, неск�
  }finally{window.close();}
 });
 
+test('стрелки интерфейса — абстрактный класс, два направления, выбор предка и возврат',async()=>{
+ const documents=[
+  {path:'/ws/Layer.java',text:'// 🙂\nabstract class Layer extends Base implements Task {\n abstract void run();\n}'},
+  {path:'/ws/Task.java',text:'interface Task {}'},
+ ];
+ const text=documents[0].text,updated='interface Task { void run(); }';
+ const item=(path,src,name,kind,line,direction)=>{
+  const start=src.indexOf(name);
+  return {path,name,kind,line,direction,start,end:start+name.length};
+ };
+ const base='abstract class Base {}',child='class Local extends Layer {}';
+ const requests=[];
+ const {window,doc,editor,dialog,key,filter,selected,type}=await navigationTest({
+  CodeNavigate:async(root,r)=>{
+   requests.push(r);
+   if(r.kind==='interfaces')return {items:r.path==='Layer.java'?[
+    item(r.path,text,'Layer','class',2,'both'),
+    {...item(r.path,text,'run','method',3,'both'),owner:'Layer'},
+    item(r.path,text,'Base','class',2,'wrong'),
+   ]:[]};
+   if(r.kind==='implementation')return {items:[item('Local.java',child,'Local','class',1)]};
+   if(r.offset===text.indexOf('run'))return {items:[item('Task.java',updated,'run','method',1)]};
+   return {items:[item('Base.java',base,'Base','class',1),item('Task.java',updated,'Task','interface',1)]};
+  },
+  WorkspaceOpenFile:async file=>({path:'/ws/'+file,text:file==='Local.java'?child:base}),
+ },documents);
+ const arrow=(line,dir)=>doc.querySelector('#line-number-content [data-line="'+line+'"] [data-direction="'+dir+'"]');
+ try{
+  const tabs=doc.querySelectorAll('#tabs [role=tab]');
+  tabs[1].click();await tick();type(editor,updated);
+  doc.querySelectorAll('#tabs [role=tab]')[0].click();await tick();
+  await new Promise(resolve=>setTimeout(resolve,150));
+  assert.equal(doc.querySelectorAll('#line-number-content .implementation-link').length,4);
+  assert.match(arrow(2,'up').getAttribute('aria-label'),/базовому объявлению · Layer/);
+  assert.match(arrow(3,'down').dataset.hint,/реализации · Layer.run/);
+  const previous=requests.length;
+  for(let i=0;i<5;i++)editor.dispatchEvent(new window.Event('scroll'));
+  await tick();assert.equal(requests.length,previous);
+  arrow(2,'up').click();await tick();
+  assert.equal(requests.at(-1).kind,'parent');assert.equal(requests.at(-1).offset,text.indexOf('Layer'));
+  assert.equal(requests.at(-1).overlays[0].text,updated);
+  assert.equal(doc.querySelector('#code-heading').textContent,'Базовые объявления · Layer');
+  assert.ok(dialog.open);key('ArrowDown',{},filter);key('Enter',{},filter);await tick();
+  assert.equal(editor.value,updated);assert.equal(selected(),'Task');
+  key('ArrowLeft',{altKey:true});await tick();assert.equal(editor.value,text);
+  arrow(3,'up').click();await tick();
+  assert.equal(requests.at(-1).offset,text.indexOf('run'));assert.equal(selected(),'run');
+  key('ArrowLeft',{altKey:true});await tick();
+  arrow(2,'down').click();await tick();
+  assert.equal(requests.at(-1).kind,'implementation');assert.equal(selected(),'Local');
+ }finally{window.close();}
+});
+
+test('стрелки интерфейса — Java-лямбда и обратный переход на токен ->',async()=>{
+ const text='// 🙂\nclass Holder { Task a = x -> x, b = y -> y; }';
+ const base='interface Task { int run(int value); }',requests=[];
+ const lambdas=['x','y'].map(param=>{
+  const start=text.indexOf(param+' ->')+2;
+  return {path:'Holder.java',line:2,kind:'lambda',direction:'up',name:'->',start,end:start+2,
+   owner:'Task',signature:'Task ('+param+') ->'};
+ });
+ const start=base.indexOf('run');
+ const method={path:'Task.java',line:1,kind:'method',direction:'down',name:'run',start,end:start+3,owner:'Task'};
+ const {window,doc,editor,dialog,selected}=await navigationTest({
+  CodeNavigate:async(root,r)=>{
+   requests.push(r);
+   if(r.kind==='interfaces')return {items:r.path==='Holder.java'?lambdas:[method]};
+   return {items:r.kind==='parent'?[method]:lambdas};
+  },
+  WorkspaceOpenFile:async file=>({path:'/ws/'+file,text:base}),
+ },[{path:'/ws/Holder.java',text}]);
+ const link=()=>doc.querySelector('#line-number-content .implementation-link');
+ try{
+  await new Promise(resolve=>setTimeout(resolve,150));
+  assert.equal(link().dataset.direction,'up');
+  link().click();await tick();
+  const options=doc.querySelectorAll('.workspace-context [role=menuitem]');
+  assert.deepEqual([...options].map(item=>item.textContent),['Task (x) ->','Task (y) ->']);
+  options[1].click();await tick();
+  assert.equal(requests.at(-1).kind,'parent');assert.equal(requests.at(-1).offset,lambdas[1].start);
+  assert.equal(selected(),'run');
+  await new Promise(resolve=>setTimeout(resolve,150));
+  assert.equal(link().dataset.direction,'down');
+  link().click();await tick();
+  assert.ok(dialog.open);assert.equal(requests.at(-1).kind,'implementation');
+  const first=doc.querySelector('#code-results [role=option]');
+  assert.equal(first.querySelector('span').textContent,'λ');
+  assert.equal(first.querySelector('strong').textContent,'Task (x) ->');
+  first.click();await tick();
+  assert.equal(editor.value,text);assert.equal(editor.selectionStart,lambdas[0].start);assert.equal(selected(),'->');
+ }finally{window.close();}
+});
+
 test('стрелки интерфейса — ввод, устаревшие ответы, одна строка, выключение анализа',async()=>{
  const text='package demo\ntype Client interface { Ping() error }';
  const requests=[];
@@ -8680,5 +8826,309 @@ test('стрелки интерфейса — ввод, устаревшие о�
   assert.ok(doc.querySelector('[data-command=codeImplementation]').disabled);
   assert.equal(requests.length,3);
   assert.equal(arrows().length,0);
+ }finally{window.close();}
+});
+
+test('Дерево — Ctrl, ⌘, Shift и правый щелчок не открывают вкладку и не теряют группу',async()=>{
+ for(const [platform,modifier] of [['Linux x86_64','ctrlKey'],['MacIntel','metaKey']]){
+  const calls=[],opened=[];
+  const file=path=>({name:path.split('/').pop(),path});
+  const state={root:'/ws',nodes:[file('a'),{...file('fold'),directory:true,children:[file('fold/hidden')]},
+   {...file('link'),blocked:true},file('b'),file('c'),file('d'),{...file('Корзина'),directory:true,children:[file('Корзина/1')]}]};
+  const {dom,doc,window}=setup({
+   WorkspaceLast:async()=>state.root,WorkspaceOpen:async()=>state,
+   WorkspaceTreeFile:async(root,path)=>{opened.push(path);return {path:root+'/'+path,text:'ok'};},
+   WorkspaceBatch:async(root,action,paths,parent)=>{calls.push([root,action,[...paths],parent]);return {state,done:paths.length};},
+  },{'stroka.active-panel':'space','stroka.workspace-closed:/ws':'["fold"]'},w=>Object.defineProperty(w.navigator,'platform',{value:platform}));
+  try{
+   await tick();await tick();
+   const row=path=>doc.querySelector('#space [data-path="'+path+'"]');
+   const click=(path,keys={},type='click')=>{
+    const el=row(path);
+    el.dispatchEvent(new window.MouseEvent('mousedown',{bubbles:true,...keys}));
+    el.focus();
+    el.dispatchEvent(new window.MouseEvent(type,{bubbles:true,cancelable:true,...keys}));
+   };
+   const selected=()=>Array.from(doc.querySelectorAll('#space .tree-file.selected'),r=>r.dataset.path);
+   const one={[modifier]:true};
+   click('c',one);click('a',{shiftKey:true});
+   assert.deepEqual(selected(),['a','b','c']);
+   click('b',one);click('d',one);
+   assert.deepEqual(selected(),['a','c','d']);
+   click('d',one);click('d',one);
+   click('a',{button:2},'contextmenu');
+   assert.deepEqual(selected(),['a','c','d']);
+   const menu=()=>Array.from(doc.querySelectorAll('.workspace-context button'));
+   assert.deepEqual(menu().map(b=>b.textContent),['Переместить','Удалить']);
+   menu()[1].click();await tick();
+   assert.match(doc.querySelector('dialog[open]').textContent,/в корзину.*3/);
+   doc.querySelector('dialog[open] button').click();await tick();
+   assert.equal(calls.length,0);
+   click('c',{button:2},'contextmenu');menu()[1].click();await tick();
+   doc.querySelector('dialog[open] .primary').click();await tick();await tick();
+   assert.deepEqual(calls,[['/ws','trash',['a','c','d'],'']]);
+   assert.deepEqual(opened,[]);
+   click('Корзина/1',one);
+   assert.deepEqual(selected(),['Корзина/1']);
+   click('b');await tick();await tick();
+   assert.deepEqual(selected(),['b']);
+   assert.deepEqual(opened,['b']);
+  }finally{dom.window.close();}
+ }
+});
+
+test('Дерево — Shift охватывает немонтированные строки и переносит все URI, включая при прокрутке',async()=>{
+ const nodes=Array.from({length:600},(_,i)=>({name:'f'+i,path:'f'+i}));
+ const state={root:'/ws',plain:true,nodes:[...nodes,{path:'dst',name:'dst',directory:true}]};
+ const calls=[];
+ const {dom,doc,window}=setup({
+  WorkspaceLast:async()=>state.root,WorkspaceOpen:async()=>state,
+  WorkspaceBatch:async(root,action,paths,parent)=>{calls.push([action,[...paths],parent]);return {state,done:paths.length};},
+ },{'stroka.active-panel':'space'});
+ try{
+  await tick();await tick();
+  const tree=doc.querySelector('#workspace-tree'),row=path=>tree.querySelector('[data-path="'+path+'"]');
+  row('f1').dispatchEvent(new window.MouseEvent('click',{ctrlKey:true}));
+  tree.scrollTop=580*23;tree.onscroll();
+  row('f598').dispatchEvent(new window.MouseEvent('click',{shiftKey:true}));
+  assert.ok(tree.querySelectorAll('.selected').length<70);
+  assert.ok(row('f591').classList.contains('selected'));
+  const items={},dataTransfer={setData:(k,v)=>items[k]=v};
+  const source=row('f591'),dest=row('dst');
+  source.ondragstart({dataTransfer});
+  const uris=items['text/uri-list'].split('\r\n');
+  assert.equal(uris.length,598);assert.equal(uris[0],'file:///ws/f1');assert.equal(uris.at(-1),'file:///ws/f598');
+  const event={dataTransfer,preventDefault(){},stopPropagation(){}};
+  dest.ondragover(event);dest.ondrop(event);await tick();await tick();
+  assert.deepEqual(calls,[['move',nodes.slice(1,599).map(n=>n.path),'dst']]);
+ }finally{dom.window.close();}
+});
+
+test('Дерево — внешний drop из ОС проходит до Wails, выбирает каталог при 144 DPI и не перезаписывает конфликт',async()=>{
+ const state={root:'/ws',plain:true,nodes:[{name:'dst',path:'dst',directory:true,expanded:true,
+  children:[{path:'dst/a',name:'a'}]},{name:'link',path:'link',blocked:true}]};
+ let receive,target,bubbled=0;
+ const calls=[];
+ const {dom,doc,window}=setup({
+  WorkspaceLast:async()=>state.root,WorkspaceOpen:async()=>state,
+  WorkspaceBatch:async(root,action,paths,parent)=>{
+   calls.push([root,action,[...paths],parent]);
+   return paths.length===2?{state,done:1,error:'CONFLICT: имя уже занято'}:{state,done:paths.length};
+  },
+  WorkspaceImport:async(...args)=>{calls.push(args);return state;},
+ },{'stroka.active-panel':'space'},w=>{
+  Object.defineProperty(w.navigator,'platform',{value:'Linux x86_64',configurable:true});
+  Object.assign(w,{innerWidth:1000,outerWidth:1500});
+  w.runtime.OnFileDrop=(cb,useTarget)=>{
+   assert.equal(receive,undefined);assert.equal(useTarget,false);receive=cb;
+   w.addEventListener('drop',()=>bubbled++);
+  };
+ });
+ try{
+  await tick();await tick();
+  doc.elementFromPoint=(x,y)=>x===20&&y===60?target:null;
+  target=doc.querySelector('#space summary');
+  for(const name of ['dragenter','dragover','drop']){
+   const e=new window.Event(name,{bubbles:true,cancelable:true});
+   e.dataTransfer={types:['Files']};target.dispatchEvent(e);
+   assert.ok(e.defaultPrevented);
+   if(name!=='drop')assert.equal(e.dataTransfer.dropEffect,'copy');
+  }
+  assert.equal(bubbled,1);
+  assert.equal(calls.length,0);
+  target=doc.querySelector('#space [data-path="dst/a"]');
+  receive(30,90,['/tmp/А #1.md','/tmp/a']);await tick();
+  assert.deepEqual(calls,[['/ws','import',['/tmp/А #1.md','/tmp/a'],'dst']]);
+  const input=doc.querySelector('dialog[open] input');
+  assert.equal(input.value,'a');
+  input.value='новое имя';input.form.dispatchEvent(new window.Event('submit',{cancelable:true}));
+  await tick();await tick();
+  assert.deepEqual(calls[1],['/tmp/a','dst','новое имя',false]);
+  target=doc.querySelector('#space [data-path="link"]');receive(30,90,['/tmp/b']);
+  target=doc.querySelector('#workspace-tree');receive(30,90,['/ws/dst/a']);
+  receive(99,55,['/tmp/b']);
+  assert.equal(calls.length,2);
+  receive(30,90,['/tmp/b']);await tick();
+  assert.deepEqual(calls[2],['/ws','import',['/tmp/b'],'']);
+ }finally{dom.window.close();}
+});
+
+test('Дерево — частичное удаление не удаляет оставшиеся без явного согласия',async()=>{
+ const nodes=['a','b','c'].map(path=>({name:path,path}));
+ const state={root:'/ws',plain:true,nodes},calls=[];
+ const {dom,doc,window}=setup({
+  WorkspaceLast:async()=>state.root,WorkspaceOpen:async()=>state,
+  WorkspaceBatch:async(root,action,paths)=>{
+   calls.push([action,[...paths]]);
+   if(action==='trash')return {state:{...state,nodes:nodes.slice(1)},done:1,error:'TRASH_UNAVAILABLE: корзина недоступна'};
+   return {state:{...state,nodes:[]},done:2};
+  },
+ },{'stroka.active-panel':'space'});
+ try{
+  await tick();await tick();
+  const row=path=>doc.querySelector('#space [data-path="'+path+'"]');
+  row('a').dispatchEvent(new window.MouseEvent('click',{ctrlKey:true}));
+  row('c').dispatchEvent(new window.MouseEvent('click',{shiftKey:true}));
+  row('c').dispatchEvent(new window.KeyboardEvent('keydown',{key:'Delete',bubbles:true,cancelable:true}));
+  await tick();
+  doc.querySelector('dialog[open] .primary').click();await tick();await tick();
+  assert.deepEqual(calls,[['trash',['a','b','c']]]);
+  assert.match(doc.querySelector('dialog[open]').textContent,/окончательно.*2.*b, c/);
+  doc.querySelector('dialog[open] .primary').click();await tick();
+  assert.deepEqual(calls[1],['delete',['b','c']]);
+ }finally{dom.window.close();}
+});
+
+test('Диагностика — все процессы окна и итого совпадают с графиками выбранного замера',async()=>{
+ const mib=1048576;
+ const point={time:100000,pid:201,status:0,rows:[
+  {group:'stroka',pid:201,name:'Stroka',cpu:5,rss:10*mib},
+  {group:'agent',agent:'codex',name:'java',pid:204,cpu:75.5,gpu:73.25,rss:230*mib},
+  {group:'agent',agent:'new',name:'docker',pid:207,cpu:5,gpu:30,rss:13*mib},
+  {group:'git',name:'git',pid:210,cpu:8,rss:null,exited:true},
+  {group:'other',name:'sh',pid:210,cpu:null,rss:mib},
+  {group:'future',name:'index',pid:222,cpu:0,rss:11*mib},
+ ]};
+ const recent={...point,time:105000,rows:point.rows.slice(0,1)};
+ const {dom,doc,window}=setup({Diagnostics:async(_,visible)=>visible?[point,recent]:null});
+ try{
+  await tick();doc.querySelector('[data-panel=diagnostics]').click();await tick();
+  const panel=doc.querySelector('#diagnostics'),q=sel=>panel.querySelector(sel);
+  const names=()=>Array.from(panel.querySelectorAll('.diagnostic-process .diagnostic-name'),el=>el.textContent);
+  const check=()=>{
+   const cells=Array.from(q('.diagnostic-total').children,el=>el.textContent);
+   assert.deepEqual(cells,['Итого',q('.cpu strong').textContent,q('.gpu strong').textContent,q('.rss strong').textContent]);
+   return cells;
+  };
+  assert.deepEqual(check(),['Итого','5%','—','10']);
+  q('.diagnostic-graphs').dispatchEvent(new window.KeyboardEvent('keydown',{key:'Home'}));
+  assert.deepEqual(check(),['Итого','93,5%','103,25%','265']);
+  assert.equal(names().length,6);
+  assert.match(q('[data-id=other]').textContent,/sh.*index/);
+  assert.match(q('[data-id=agent]').textContent,/java.*docker/);
+  q('.diagnostic-all').click();
+  assert.deepEqual(names(),['java · 204','git · 210 ✓','docker · 207','Stroka · 201','index · 222','sh · 210']);
+  check();
+  q('.diagnostic-selection button').click();
+  assert.deepEqual(names(),['Stroka · 201']);assert.deepEqual(check(),['Итого','5%','—','10']);
+  q('.diagnostic-all').click();assert.ok(q('[data-id=agent]'));
+ }finally{dom.window.close();}
+});
+
+test('Дерево — частичный перенос меняет путь только успешной вкладки, сохраняет правки и отмену',async()=>{
+ const files=['a.md','b.md'].map(path=>({path,name:path}));
+ const dest={name:'dst',path:'dst',directory:true,expanded:true};
+ const state={root:'/ws',plain:true,nodes:[...files,dest]};
+ const next={...state,nodes:[files[1],{...dest,children:[{path:'dst/a.md',name:'a.md'}]}]};
+ const calls=[];
+ const {dom,doc,window,editor,click}=setup({
+  WorkspaceLast:async()=>state.root,WorkspaceOpen:async()=>state,
+  RestoreWorkspaceSession:async()=>({documents:files.map(f=>({path:'/ws/'+f.path,text:'было'})),activePath:'/ws/a.md'}),
+  WorkspaceBatch:async(root,action,paths,parent)=>{
+   calls.push([action,[...paths],parent]);
+   return {state:next,done:1,error:'нет места'};
+  },
+ },{'stroka.active-panel':'space'});
+ try{
+  await tick();await tick();
+  const row=path=>doc.querySelector('#space [data-path="'+path+'"]');
+  editor.value='несохранённое';editor.dispatchEvent(new window.Event('input'));
+  for(const file of files)row(file.path).dispatchEvent(new window.MouseEvent('click',{ctrlKey:true}));
+  row('b.md').ondragstart({dataTransfer:{setData(){}}});
+  const event={preventDefault(){},stopPropagation(){}};
+  row('dst').ondragover(event);row('dst').ondrop(event);
+  await tick();await tick();
+  assert.deepEqual(calls,[['move',['a.md','b.md'],'dst']]);
+  assert.deepEqual(Array.from(doc.querySelectorAll('.tab [role=tab]'),t=>t.dataset.hint),['/ws/dst/a.md','/ws/b.md']);
+  assert.equal(editor.value,'несохранённое');
+  assert.match(doc.body.textContent,/Обработано файлов: 1 из 2/);
+  click('undo');assert.equal(editor.value,'было');
+ }finally{dom.window.close();}
+});
+
+test('Дерево — Option копирует группу на Mac, ⌘⌫ запрашивает подтверждение',async()=>{
+ const state={root:'/ws',nodes:[{name:'a',path:'a'},{name:'b',path:'b'},{name:'dst',path:'dst',directory:true}]};
+ const calls=[];
+ const {dom,doc,window}=setup({
+  WorkspaceLast:async()=>state.root,WorkspaceOpen:async()=>state,
+  WorkspaceBatch:async(root,action,paths,parent)=>{calls.push([action,[...paths],parent]);return {state,done:paths.length};},
+ },{'stroka.active-panel':'space'},w=>Object.defineProperty(w.navigator,'platform',{value:'MacIntel'}));
+ try{
+  await tick();await tick();
+  const row=path=>doc.querySelector('#space [data-path="'+path+'"]');
+  for(const path of ['a','b'])row(path).dispatchEvent(new window.MouseEvent('click',{metaKey:true}));
+  row('a').ondragstart({altKey:true,dataTransfer:{setData(){}}});
+  const event={preventDefault(){},stopPropagation(){}};
+  row('dst').ondragover(event);row('dst').ondrop(event);
+  await tick();await tick();
+  assert.deepEqual(calls,[['copy',['a','b'],'dst']]);
+  row('a').dispatchEvent(new window.KeyboardEvent('keydown',{metaKey:true,key:'Backspace',bubbles:true,cancelable:true}));
+  await tick();
+  assert.match(doc.querySelector('dialog[open]').textContent,/в корзину.*2/);
+  doc.querySelector('dialog[open] button').click();
+  assert.equal(calls.length,1);
+ }finally{dom.window.close();}
+});
+
+test('заставка — до Esc сеанс загружается, после Esc вводный ролик живёт отдельно',async()=>{
+ for(const hide of [false,true]){
+  let opened=0;
+  const {window,doc,editor}=setup({
+   RestoreSession:async()=>({documents:[{text:'мой сеанс',path:'/example/work.md'}]}),
+   Open:async()=>{opened++;},
+  },{'stroka.hide-startup-tour':String(hide)},w=>{
+   w.eval(readFileSync(new URL('../dist/startup.js',import.meta.url),'utf8'));
+  },true);
+  try{
+   await tick();
+   assert.equal(editor.value,'мой сеанс');
+   assert.ok(doc.querySelector('#startup-splash'));
+   assert.equal(doc.querySelector('#startup-tour'),null);
+   await window.nativeCommand('open');
+   assert.equal(opened,0);
+   editor.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+   assert.equal(doc.querySelector('#startup-splash'),null);
+   assert.equal(!!doc.querySelector('#startup-tour[open]'),!hide);
+   assert.equal(window.localStorage.getItem('stroka.hide-startup-tour'),String(hide));
+  }finally{window.close();}
+ }
+});
+
+test('навигация по коду — правый щелчок берёт имя под указателем, поиск даже одного вызова открывает список',async()=>{
+ const source='package p\nfunc Say() {}',use='package p\nfunc run() { Say() }',calls=[];
+ const start=use.indexOf('Say');
+ const {window,doc,editor,dialog,selected,key,filter,type}=await navigationTest({
+  CodeNavigate:async(root,r)=>{
+   if(r.kind==='interfaces')return {items:[]};
+   calls.push([root,r.kind,r.offset]);
+   return {items:[{name:'Say',kind:'usage',path:'sub/use.go',line:2,signature:'run() { Say() }',start,end:start+3}]};
+  },
+  WorkspaceOpenFile:async path=>({path:'/ws/'+path,text:use}),
+ },[{path:'/ws/main.go',text:source}]);
+ try{
+  editor.setSelectionRange(0,7);
+  const name=[...doc.querySelectorAll('#highlight-content span')].find(el=>el.textContent==='Say');
+  doc.caretPositionFromPoint=()=>({offsetNode:name.firstChild,offset:2});
+  const ev=new window.MouseEvent('contextmenu',{clientX:130,clientY:100,bubbles:true,cancelable:true});
+  editor.dispatchEvent(ev);
+  assert.equal(ev.defaultPrevented,true);
+  assert.equal(selected(),'package');
+  const menu=doc.querySelector('.workspace-context');
+  assert.equal(menu.firstChild.textContent,'Найти использования');
+  menu.firstChild.click();
+  await tick();
+  assert.deepEqual(calls,[['/ws','usages',source.indexOf('Say')]]);
+  assert.ok(dialog.open);
+  assert.match(dialog.textContent,/Найти использования · Say/);
+  assert.match(dialog.textContent,/sub\/use\.go:2/);
+  type(filter,'missing');assert.equal(doc.querySelectorAll('#code-results [role=option]').length,0);
+  type(filter,'sub/');key('Enter',{},filter);await tick();
+  assert.equal(dialog.open,false);
+  assert.equal(editor.value,use);
+  assert.equal(selected(),'Say');
+  assert.equal(doc.querySelectorAll('#tabs [role=tab]').length,2);
+  key('ArrowLeft',{altKey:true});await tick();
+  assert.equal(editor.value,source);
+  assert.equal(selected(),'package');
  }finally{window.close();}
 });

@@ -158,9 +158,6 @@ pub(super) fn visit(unit: &mut Unit<'_>, node: Node<'_>) -> bool {
         && field(parent, "declarator") == Some(node)
     {
         let pure = unit.lang == Language::Cpp && pure_virtual(parent, unit.text);
-        if unit.interfaces_only && !pure {
-            return false;
-        }
         for item in parent.children_by_field_name("declarator", &mut parent.walk()) {
             declarator(unit, parent, item, pure);
             if unit.symbols.entries.len() > MAX_SYMBOLS || unit.truncated {

@@ -27,7 +27,7 @@ func (diagnosticProfiles) Get(_, kind, id string) (connection.Profile, error) {
 func TestClientDiagnostics(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := &App{ctx: t.Context()}
-		a.ConfigureDiagnostics(func(int) (map[int]diagnostics.Process, bool) { return nil, false })
+		a.ConfigureDiagnostics(func(int) (map[int]diagnostics.Process, bool) { return nil, false }, nil)
 		defer a.diagnostics.Close()
 		c := a.Commands()
 		c.Diagnostics(true, false, 1)

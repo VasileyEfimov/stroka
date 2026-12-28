@@ -10,6 +10,9 @@ pub struct Target {
     pub module: String,
     pub is_type: bool,
     pub web_kind: &'static str,
+    pub callable: bool,
+    pub declaration: Option<usize>,
+    pub member: bool,
 }
 
 fn byte_at(text: &str, offset: usize) -> Option<usize> {
@@ -36,6 +39,10 @@ fn identifier<'a>(root: Node<'a>, text: &str, byte: usize) -> Option<Node<'a>> {
             }
             let token = root.descendant_for_byte_range(p, p + 1)?;
             (token.kind() == "identifier"
+                || token.kind() == "->"
+                    && token
+                        .parent()
+                        .is_some_and(|p| p.kind() == "lambda_expression")
                 || token.kind().ends_with("_identifier")
                 || matches!(
                     token.kind(),
@@ -67,12 +74,48 @@ fn infer(node: Node<'_>, unit: &Unit<'_>) -> String {
         "call" if unit.lang == Language::Python => field(node, "function")
             .map(|n| limited(raw(n, src)))
             .unwrap_or_default(),
+        "call"
+            if unit.lang == Language::Ruby
+                && field(node, "method").is_some_and(|m| raw(m, src) == "new") =>
+        {
+            field(node, "receiver")
+                .map(|n| limited(raw(n, src)))
+                .unwrap_or_default()
+        }
+        "call_expression"
+            if matches!(
+                unit.lang,
+                Language::Kotlin | Language::Dart | Language::Swift
+            ) =>
+        {
+            node.named_child(0)
+                .filter(|n| raw(*n, src).starts_with(char::is_uppercase))
+                .map(|n| limited(raw(n, src)))
+                .unwrap_or_default()
+        }
         "object_creation_expression" | "composite_literal" => field(node, "type")
+            .or_else(|| child(node, "name"))
             .map(|t| type_name(t, src))
             .unwrap_or_default(),
         "new_expression" => field(node, "constructor")
             .map(|n| type_name(n, src))
             .unwrap_or_default(),
+        "struct_expression" => field(node, "name")
+            .map(|n| type_name(n, src))
+            .unwrap_or_default(),
+        "call_expression" if unit.lang == Language::Rust => field(node, "function")
+            .and_then(|n| field(n, "path"))
+            .map(|n| type_name(n, src))
+            .unwrap_or_default(),
+        "call_expression"
+            if unit.lang == Language::Go
+                && field(node, "function").is_some_and(|n| raw(n, src) == "new") =>
+        {
+            field(node, "arguments")
+                .and_then(|n| n.named_child(0))
+                .map(|n| type_name(n, src))
+                .unwrap_or_default()
+        }
         "unary_expression" => field(node, "operand")
             .filter(|n| n.kind() == "composite_literal")
             .map(|n| infer(n, unit))
@@ -103,6 +146,109 @@ fn infer(node: Node<'_>, unit: &Unit<'_>) -> String {
     }
 }
 
+pub(super) fn bind_node(unit: &Unit<'_>, n: Node<'_>, mut bind: impl FnMut(String, String)) {
+    let src = unit.text;
+    match n.kind() {
+        "formal_parameters" | "parameters" => {
+            for name in n
+                .named_children(&mut n.walk())
+                .filter(|n| n.kind() == "identifier")
+            {
+                bind(limited(raw(name, src)), String::new());
+            }
+        }
+        "formal_parameter" | "parameter_declaration" | "var_spec" => {
+            let ty = field(n, "type")
+                .or_else(|| child(n, "type"))
+                .map(|v| type_name(v, src))
+                .or_else(|| {
+                    field(n, "value")
+                        .and_then(|n| n.named_child(0))
+                        .map(|v| infer(v, unit))
+                })
+                .unwrap_or_default();
+            for name in n.children_by_field_name("name", &mut n.walk()) {
+                bind(limited(raw(name, src)), ty.clone());
+            }
+            if let Some(name) = field(n, "declarator") {
+                bind(limited(raw(name, src).trim_start_matches(['&', '*'])), ty);
+            }
+        }
+        "parameter" | "property_declaration" if unit.lang == Language::Kotlin => {
+            let binding = child(n, "variable_declaration").unwrap_or(n);
+            if let Some(name) = child(binding, "identifier") {
+                let ty = child(binding, "user_type")
+                    .map(|v| type_name(v, src))
+                    .or_else(|| child(n, "call_expression").map(|v| infer(v, unit)))
+                    .unwrap_or_default();
+                bind(limited(raw(name, src)), ty);
+            }
+        }
+        "parameter" | "let_declaration" | "declaration" | "simple_parameter" => {
+            if let Some(name) = field(n, "name")
+                .or_else(|| field(n, "pattern"))
+                .or_else(|| field(n, "declarator"))
+            {
+                let ty = field(n, "type")
+                    .map(|v| type_name(v, src))
+                    .or_else(|| field(n, "value").map(|v| infer(v, unit)))
+                    .unwrap_or_default();
+                bind(limited(raw(name, src).trim_start_matches(['&', '*'])), ty);
+            }
+        }
+        "assignment" | "assignment_expression"
+            if matches!(unit.lang, Language::Python | Language::Ruby | Language::Php) =>
+        {
+            if let (Some(name), Some(value)) = (field(n, "left"), field(n, "right")) {
+                bind(limited(raw(name, src)), infer(value, unit));
+            }
+        }
+        "required_parameter" | "optional_parameter" | "typed_parameter" => {
+            if let Some(name) = field(n, "pattern").or_else(|| n.named_child(0))
+                && let Some(ty) = field(n, "type")
+            {
+                bind(limited(raw(name, src)), type_name(ty, src));
+            }
+        }
+        "variable_declarator" | "initialized_variable_declaration" => {
+            if field(n, "value").is_some_and(is_function) {
+                return;
+            }
+            if let Some(name) = field(n, "name") {
+                let ty = field(n, "type")
+                    .or_else(|| n.parent().and_then(|n| field(n, "type")))
+                    .map(|v| type_name(v, src));
+                let ty = ty
+                    .filter(|s| s != "var")
+                    .or_else(|| {
+                        field(n, "value")
+                            .or_else(|| child(n, "object_creation_expression"))
+                            .map(|v| {
+                                if v.kind() == "object" {
+                                    limited(raw(name, src))
+                                } else {
+                                    infer(v, unit)
+                                }
+                            })
+                    })
+                    .unwrap_or_default();
+                bind(limited(raw(name, src)), ty);
+            }
+        }
+        "short_var_declaration" => {
+            if let (Some(left), Some(right)) = (field(n, "left"), field(n, "right")) {
+                for (name, value) in left
+                    .named_children(&mut left.walk())
+                    .zip(right.named_children(&mut right.walk()))
+                {
+                    bind(limited(raw(name, src)), infer(value, unit));
+                }
+            }
+        }
+        _ => (),
+    }
+}
+
 // Локальные типы нужны только для одного вызова. Собираем их из области
 // видимости в тексте редактора, в индекс локальные имена не попадают.
 fn bindings(unit: &Unit<'_>, token: Node<'_>) -> HashMap<String, String> {
@@ -116,63 +262,21 @@ fn bindings(unit: &Unit<'_>, token: Node<'_>) -> HashMap<String, String> {
             "function_declaration",
             "constructor_declaration",
             "method_definition",
+            "function_item",
             "program",
         ],
     ) else {
         return vars;
     };
-    let src = unit.text;
     let mut cursor = scope.walk();
     loop {
         let n = cursor.node();
         if n.start_byte() > token.start_byte() {
             break;
         }
-        match n.kind() {
-            "formal_parameter" | "parameter_declaration" | "var_spec" => {
-                let ty = field(n, "type")
-                    .map(|v| type_name(v, src))
-                    .unwrap_or_default();
-                for name in n.children_by_field_name("name", &mut n.walk()) {
-                    vars.insert(limited(raw(name, src)), ty.clone());
-                }
-            }
-            "assignment" if unit.lang == Language::Python => {
-                if let (Some(name), Some(value)) = (field(n, "left"), field(n, "right")) {
-                    vars.insert(limited(raw(name, src)), infer(value, unit));
-                }
-            }
-            "required_parameter" | "optional_parameter" | "typed_parameter" => {
-                if let Some(name) = field(n, "pattern").or_else(|| n.named_child(0))
-                    && let Some(ty) = field(n, "type")
-                {
-                    vars.insert(limited(raw(name, src)), type_name(ty, src));
-                }
-            }
-            "variable_declarator" => {
-                if let Some(name) = field(n, "name") {
-                    let ty = field(n, "type")
-                        .or_else(|| n.parent().and_then(|n| field(n, "type")))
-                        .map(|v| type_name(v, src));
-                    let ty = ty
-                        .filter(|s| s != "var")
-                        .or_else(|| field(n, "value").map(|v| infer(v, unit)))
-                        .unwrap_or_default();
-                    vars.insert(limited(raw(name, src)), ty);
-                }
-            }
-            "short_var_declaration" => {
-                if let (Some(left), Some(right)) = (field(n, "left"), field(n, "right")) {
-                    for (name, value) in left
-                        .named_children(&mut left.walk())
-                        .zip(right.named_children(&mut right.walk()))
-                    {
-                        vars.insert(limited(raw(name, src)), infer(value, unit));
-                    }
-                }
-            }
-            _ => (),
-        }
+        bind_node(unit, n, |name, ty| {
+            vars.insert(name, ty);
+        });
         let outside = n.end_byte() < token.start_byte()
             && matches!(
                 n.kind(),
@@ -209,7 +313,7 @@ fn receiver(
     for (i, key) in raw(node, unit.text).split('.').take(8).enumerate() {
         let key = key.trim();
         if i == 0 {
-            if matches!(key, "this" | "self" | "$this" | "cls") {
+            if matches!(key, "this" | "self" | "$this" | "cls" | "Self") {
                 ty = current.into();
                 continue;
             }
@@ -234,7 +338,30 @@ fn receiver(
     ty
 }
 
-fn imported(root: Node<'_>, unit: &Unit<'_>, name: &str) -> Option<(String, String)> {
+pub(super) type Imports = HashMap<String, (String, String)>;
+
+pub(super) fn imports(root: Node<'_>, unit: &Unit<'_>) -> Imports {
+    let mut result = HashMap::new();
+    let mut add = |alias: &str, name: &str, module: &str| {
+        if result.len() < MAX_SYMBOLS
+            && alias.len() <= 512
+            && name.len() <= 512
+            && module.len() <= 4096
+        {
+            result.insert(alias.into(), (name.into(), module.into()));
+        }
+    };
+    if !matches!(
+        unit.lang,
+        Language::Go
+            | Language::Java
+            | Language::JavaScript
+            | Language::Python
+            | Language::TypeScript
+            | Language::Tsx
+    ) {
+        return result;
+    }
     let src = unit.text;
     for import in root.named_children(&mut root.walk()).filter(|n| {
         matches!(
@@ -251,29 +378,30 @@ fn imported(root: Node<'_>, unit: &Unit<'_>, name: &str) -> Option<(String, Stri
                     continue;
                 };
                 for n in clause.named_children(&mut clause.walk()) {
-                    if n.kind() == "identifier" && raw(n, src) == name {
-                        return Some((name.into(), source.into()));
+                    if n.kind() == "identifier" {
+                        add(raw(n, src), raw(n, src), source);
                     }
                     for spec in n.named_children(&mut n.walk()) {
                         let Some(id) = field(spec, "name") else {
                             continue;
                         };
-                        if raw(field(spec, "alias").unwrap_or(id), src) == name {
-                            return Some((raw(id, src).into(), source.into()));
-                        }
+                        add(
+                            raw(field(spec, "alias").unwrap_or(id), src),
+                            raw(id, src),
+                            source,
+                        );
                     }
                 }
             }
             Language::Python => {
                 for item in import.children_by_field_name("name", &mut import.walk()) {
                     let original = field(item, "name").unwrap_or(item);
-                    if raw(field(item, "alias").unwrap_or(original), src) == name {
-                        let module = field(import, "module_name").unwrap_or(original);
-                        return Some((
-                            limited(raw(original, src)),
-                            raw(module, src).trim_start_matches('.').replace('.', "/"),
-                        ));
-                    }
+                    let module = field(import, "module_name").unwrap_or(original);
+                    add(
+                        raw(field(item, "alias").unwrap_or(original), src),
+                        raw(original, src),
+                        &raw(module, src).trim_start_matches('.').replace('.', "/"),
+                    );
                 }
             }
             Language::Java => {
@@ -281,8 +409,8 @@ fn imported(root: Node<'_>, unit: &Unit<'_>, name: &str) -> Option<(String, Stri
                     continue;
                 };
                 let full = raw(child, src);
-                if full.rsplit('.').next() == Some(name) {
-                    return Some((name.into(), full.replace('.', "/")));
+                if let Some(name) = full.rsplit('.').next() {
+                    add(name, name, &full.replace('.', "/"));
                 }
             }
             Language::Go => {
@@ -298,21 +426,34 @@ fn imported(root: Node<'_>, unit: &Unit<'_>, name: &str) -> Option<(String, Stri
                     let alias = field(spec, "name")
                         .map(|n| raw(n, src))
                         .or_else(|| module.rsplit('/').next());
-                    if alias == Some(name) {
-                        return Some((name.into(), module.into()));
+                    if let Some(name) = alias {
+                        add(name, name, module);
                     }
                 }
             }
             _ => (),
         }
     }
-    None
+    result
 }
 
 pub(super) fn find(unit: &Unit<'_>, root: Node<'_>, offset: usize) -> Option<Target> {
     let src = unit.text;
     let byte = byte_at(src, offset)?;
     let id = identifier(root, src, byte)?;
+    let start = src[..id.start_byte()].encode_utf16().count();
+    resolve(unit, id, byte, start, None, &imports(root, unit))
+}
+
+pub(super) fn resolve(
+    unit: &Unit<'_>,
+    id: Node<'_>,
+    byte: usize,
+    start: usize,
+    locals: Option<&HashMap<String, String>>,
+    imports: &Imports,
+) -> Option<Target> {
+    let src = unit.text;
     let (name, web_kind) = match (unit.lang, id.kind()) {
         (Language::Html, "attribute_value") => web::html_reference(id, src, byte)?,
         (Language::Html, "tag_name") => (raw(id, src), "tag"),
@@ -324,27 +465,28 @@ pub(super) fn find(unit: &Unit<'_>, root: Node<'_>, offset: usize) -> Option<Tar
     if name.len() > 512 {
         return None;
     }
-    let start = src[..id.start_byte()].encode_utf16().count();
     let mut target = Target {
         name: name.into(),
         web_kind,
         is_type: id.kind() == "type_identifier",
         ..Default::default()
     };
-    if let Some(decl) = unit
-        .symbols
-        .entries
-        .iter()
-        .find(|d| d.symbol.start == start)
-    {
+    let entries = &unit.symbols.entries;
+    if let Ok(index) = entries.binary_search_by_key(&start, |d| d.symbol.start) {
+        let decl = &entries[index];
+        target.declaration = Some(start);
+        target.callable = matches!(decl.symbol.kind.as_str(), "method" | "function");
         target.owner = decl.symbol.owner.clone();
         target.params = decl.params.clone();
         target.returns = decl.returns.clone();
         target.is_type = matches!(
             decl.symbol.kind.as_str(),
-            "class" | "interface" | "type" | "struct" | "record" | "enum"
+            "class" | "interface" | "type" | "struct" | "record" | "enum" | "impl"
         );
         return Some(target);
+    }
+    if id.kind() == "->" {
+        return None;
     }
     let parent = id.parent()?;
     if unit.lang == Language::Sql {
@@ -356,6 +498,23 @@ pub(super) fn find(unit: &Unit<'_>, root: Node<'_>, offset: usize) -> Option<Tar
     let object = match parent.kind() {
         "attribute" if field(parent, "attribute") == Some(id) => field(parent, "object"),
         "member_call_expression" if field(parent, "name") == Some(id) => field(parent, "object"),
+        "member_access_expression" if field(parent, "name") == Some(id) => {
+            field(parent, "expression").or_else(|| field(parent, "object"))
+        }
+        "field_expression" if field(parent, "field") == Some(id) => {
+            field(parent, "value").or_else(|| field(parent, "argument"))
+        }
+        "scoped_identifier" if field(parent, "name") == Some(id) => field(parent, "path"),
+        "qualified_identifier" if field(parent, "name") == Some(id) => field(parent, "scope"),
+        "method_reference" if parent.named_child(0) != Some(id) => parent.named_child(0),
+        "call" if field(parent, "method") == Some(id) => field(parent, "receiver"),
+        "method_index_expression" | "dot_index_expression"
+            if field(parent, "table") != Some(id) =>
+        {
+            field(parent, "table")
+        }
+        "navigation_expression" if parent.named_child(0) != Some(id) => parent.named_child(0),
+        "navigation_suffix" => parent.parent().and_then(|n| n.named_child(0)),
         "method_invocation" if field(parent, "name") == Some(id) => field(parent, "object"),
         "field_access" if field(parent, "field") == Some(id) => field(parent, "object"),
         "member_expression" if field(parent, "property") == Some(id) => field(parent, "object"),
@@ -363,33 +522,76 @@ pub(super) fn find(unit: &Unit<'_>, root: Node<'_>, offset: usize) -> Option<Tar
         "qualified_type" if field(parent, "name") == Some(id) => field(parent, "package"),
         _ => None,
     };
-    let local = bindings(unit, id);
+    target.member = object.is_some();
+    target.callable = usages::reference(id, target.member);
+    let one;
+    let local = if let Some(local) = locals {
+        if !target.callable {
+            return None;
+        }
+        local
+    } else {
+        one = bindings(unit, id);
+        &one
+    };
     let current = unit.owner(id);
     let module = if let Some(obj) = object {
-        target.owner = receiver(unit, obj, &local, &current);
-        imported(
-            root,
-            unit,
-            if target.owner.is_empty() {
-                raw(obj, src)
-            } else {
-                &target.owner
-            },
-        )
+        target.owner = receiver(unit, obj, local, &current);
+        let import = imports.get(if target.owner.is_empty() {
+            raw(obj, src)
+        } else {
+            target.owner.as_str()
+        });
+        if let Some((original, _)) = &import
+            && !target.owner.is_empty()
+        {
+            target.owner = original.clone();
+        }
+        import
     } else {
-        if unit.lang == Language::Java && parent.kind() == "method_invocation" {
+        if local.contains_key(name)
+            && matches!(
+                unit.lang,
+                Language::JavaScript
+                    | Language::TypeScript
+                    | Language::Tsx
+                    | Language::Python
+                    | Language::Go
+            )
+        {
+            target.callable = false;
+        }
+        if unit.lang == Language::Java && parent.kind() == "method_invocation"
+            || matches!(
+                unit.lang,
+                Language::CSharp | Language::Cpp | Language::Kotlin | Language::Swift
+            ) && target.callable
+        {
             target.owner = current;
         }
-        let import = imported(root, unit, name);
+        let import = imports.get(name);
         if let Some((original, _)) = &import {
             target.name = original.clone();
         }
         import
     };
     if let Some((_, path)) = module {
-        target.module = path;
+        target.module = path.clone();
+    } else if unit.lang == Language::Java
+        && !target.owner.is_empty()
+        && !unit.symbols.package.is_empty()
+    {
+        target.module = format!(
+            "{}/{}",
+            unit.symbols.package.replace('.', "/"),
+            target.owner
+        );
     }
-    let call = if object.is_some() && parent.kind() != "method_invocation" {
+    let call = if object.is_some()
+        && !matches!(
+            parent.kind(),
+            "method_invocation" | "member_call_expression" | "call"
+        ) {
         parent.parent()
     } else {
         Some(parent)
@@ -402,6 +604,9 @@ pub(super) fn find(unit: &Unit<'_>, root: Node<'_>, offset: usize) -> Option<Tar
                     | "call_expression"
                     | "call"
                     | "member_call_expression"
+                    | "invocation_expression"
+                    | "function_call_expression"
+                    | "function_call"
                     | "object_creation_expression"
                     | "new_expression"
             )

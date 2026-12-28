@@ -32,6 +32,7 @@ type Usage struct {
 	Group  string   `json:"group"`
 	Tab    int      `json:"tab,omitempty"`
 	CPU    *float64 `json:"cpu"`
+	GPU    *float64 `json:"gpu,omitempty"`
 	RSS    *int64   `json:"rss"`
 	Exited bool     `json:"exited,omitempty"`
 }
@@ -78,6 +79,7 @@ type Source func(int) (map[int]Process, bool)
 type Monitor struct {
 	pid      int
 	read     Source
+	gpu      gpuSource
 	tabs     func() map[int]int
 	emit     func(int, *Point)
 	commands ledger
@@ -94,8 +96,8 @@ type Monitor struct {
 	clients    clientLedger
 }
 
-func New(pid int, read Source, tabs func() map[int]int, emit func(int, *Point)) *Monitor {
-	return &Monitor{pid: pid, read: read, tabs: tabs, emit: emit}
+func New(pid int, read Source, gpu GPUFactory, tabs func() map[int]int, emit func(int, *Point)) *Monitor {
+	return &Monitor{pid: pid, read: read, gpu: gpuSource{open: gpu}, tabs: tabs, emit: emit}
 }
 
 func (m *Monitor) Configure(enabled, visible bool, version int) []*Point {
@@ -152,10 +154,19 @@ func (m *Monitor) run() {
 	ticker := time.NewTicker(Interval)
 	defer ticker.Stop()
 	sampler := sampler{pid: m.pid}
+	var gpu chan gpuRequest
 	for {
+		if gpu == nil {
+			gpu = m.gpu.start()
+			if gpu != nil {
+				defer close(gpu)
+			}
+		}
 		processes, partial := m.read(m.pid)
 		tabs := m.tabs()
+		previous := sampler.previous
 		point := sampler.sample(time.Now(), processes, tabs, &m.commands, partial)
+		point.sampleGPU(gpu, m.stop, previous, sampler.previous)
 		m.mu.Lock()
 		m.clients.sample(point)
 		m.history.add(point)
