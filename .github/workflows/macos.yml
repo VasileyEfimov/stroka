@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 30
     env:
       RUSTUP_TOOLCHAIN: stable
@@ -51,7 +51,12 @@ jobs:
       - name: Проверить запуск на Mac сборки
         run: |
           dir="$(mktemp -d)"
-          ditto -x -k build/bin/macos/install/*-arm64.zip "$dir"
+          case "$(uname -m)" in
+            x86_64) arch=x64 ;;
+            arm64) arch=arm64 ;;
+            *) exit 1 ;;
+          esac
+          ditto -x -k build/bin/macos/install/*-"$arch".zip "$dir"
           "$dir/Stroka.app/Contents/MacOS/stroka" &
           pid=$!
           sleep 8
