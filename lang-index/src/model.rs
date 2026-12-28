@@ -94,21 +94,63 @@ pub struct Response {
     pub truncated: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Language {
-    Go,
-    Java,
-    JavaScript,
+// Единственный список расширений индексатора. Ключ снимка — первое
+// расширение группы. JSX читает грамматика JavaScript, TSX имеет свою.
+macro_rules! languages {
+    ($($name:ident => $ext:literal $(| $other:literal)*),* $(,)?) => {
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+        pub(crate) enum Language { $($name,)* }
+
+        impl Language {
+            pub(crate) const ALL: &'static [Self] = &[$(Self::$name,)*];
+
+            pub(crate) fn from_path(path: &str) -> Option<Self> {
+                match path.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+                    $($ext $(| $other)* => Some(Self::$name),)*
+                    _ => None,
+                }
+            }
+
+            pub(crate) fn key(self) -> &'static str {
+                match self { $(Self::$name => $ext,)* }
+            }
+        }
+    };
+}
+
+languages! {
+    Go => "go",
+    Java => "java",
+    JavaScript => "js" | "mjs" | "cjs" | "jsx",
+    TypeScript => "ts" | "mts" | "cts",
+    Tsx => "tsx",
+    Python => "py" | "pyi" | "pyw",
+    Rust => "rs",
+    C => "c",
+    Cpp => "cpp" | "cxx" | "cc" | "h" | "hpp" | "hxx" | "hh",
+    CSharp => "cs",
+    Kotlin => "kt" | "kts",
+    Php => "php",
+    Ruby => "rb",
+    Html => "html" | "htm",
+    Css => "css",
+    Sql => "sql",
+    Bash => "sh" | "bash",
+    Lua => "lua",
+    Swift => "swift",
+    Dart => "dart",
 }
 
 impl Language {
-    pub fn from_path(path: &str) -> Option<Self> {
-        match path.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
-            "go" => Some(Self::Go),
-            "java" => Some(Self::Java),
-            "js" | "mjs" | "cjs" => Some(Self::JavaScript),
-            _ => None,
-        }
+    pub(crate) fn related(self, other: Self) -> bool {
+        use Language::*;
+        self == other
+            || matches!(
+                (self, other),
+                (JavaScript | TypeScript | Tsx, JavaScript | TypeScript | Tsx)
+                    | (C | Cpp, C | Cpp)
+                    | (Html | Css, Html | Css)
+            )
     }
 }
 

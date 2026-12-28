@@ -1,5 +1,6 @@
 import {t,tError} from './i18n.js';
 import {analysisEnabled} from './code-analysis.js';
+import {analysisLanguage} from './code-languages.js';
 import {commandKey} from './command-key.js';
 import {belongs,joinWorkspace} from './workspace.js';
 import {symbolPicker} from './code-symbols.js';
@@ -10,8 +11,8 @@ const modes={
  codeOutline:'outline',codeSymbols:'search',codeDefinition:'definition',
  codeImplementation:'implementation',codeBack:'back',codeForward:'forward',
 };
-const supported=path=>/\.(?:go|java|js|mjs|cjs)$/i.test(path)&&
- !/[:\\\0]/.test(path)&&!path.split('/').some(part=>!part||['.','..','.git','.stroka'].includes(part));
+const supported=path=>!!analysisLanguage(path)&&
+ !/[:\\\0]/.test(path)&&!path.split('/').some(part=>!part||['.','..','.git','.stroka'].includes(part.toLowerCase()));
 function relative(root,path){
  if(!belongs(root,path))return '';
  const part=path.slice(root.replace(/[\\/]$/,'').length+1);
@@ -30,12 +31,13 @@ function request(source,tabs,query){
  if(text.length>limit/3&&size(text)>limit)throw tooLarge();
  const overlays=[];
  let bytes=0;
- // Структура относится только к текущей вкладке. Для неё не копируем
- // чужие черновики в мост и не учитываем их в лимите.
+ // Структура относится только к текущей вкладке. Для перехода нужны
+ // только родственные языки, для поиска по пространству — все.
+ const group=kind==='search'?null:analysisLanguage(path)?.group;
  for(const tab of kind==='outline'||kind==='interfaces'?[]:tabs){
   if(tab===source.tab||tab.text===tab.saved||tab.format!=='text')continue;
   const file=relative(root,tab.path);
-  if(!file)continue;
+  if(!file||group&&analysisLanguage(file).group!==group)continue;
   bytes+=size(tab.text);
   if(bytes>limit||overlays.length>=512)throw tooLarge();
   overlays.push({path:file,text:tab.text});
@@ -67,7 +69,7 @@ export function setupCodeNavigation({api,pane,root,active,tabs,views,blocked,pos
   cancel:reset,choose:item=>visit(item),refresh:()=>checkIndex(true),
   search:()=>query(180),
  });
- const hover=setupCodeHover({pane,enabled:()=>allowed()&&!picker.open&&relative(root(),active()?.path)});
+ const hover=setupCodeHover({pane,filename:()=>allowed()&&!picker.open&&relative(root(),active()?.path)});
  const gutter=setupInterfaceGutter({
   pane,root,active,filename:path=>analysisEnabled()&&relative(root(),path),
   read:doc=>api().CodeNavigate(doc.root,request(doc,[],'')),
@@ -202,7 +204,7 @@ export function setupCodeNavigation({api,pane,root,active,tabs,views,blocked,pos
   const kind=modes[name],tab=active(),space=root();
   if(!space){notify(t('Откройте каталог проекта'));return true;}
   if(kind!=='search'&&kind!=='back'&&kind!=='forward'&&!relative(space,tab?.path)){
-   notify(t('Откройте в пространстве файл Java, Go или JavaScript.'));return true;
+   notify(t('Откройте в пространстве файл на поддерживаемом языке.'));return true;
   }
   if(!api()?.CodeNavigate){notify(t('Навигация по коду недоступна.'));return true;}
   const view=position();

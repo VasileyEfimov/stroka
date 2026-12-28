@@ -1,7 +1,15 @@
+mod cpp;
+mod csharp;
+mod dart;
 mod go;
 mod java;
 mod javascript;
+mod kotlin;
+mod rust;
+mod script;
+mod swift;
 mod target;
+mod web;
 
 use crate::{
     Result,
@@ -45,14 +53,33 @@ impl Analyzer {
                 Language::Go => tree_sitter_go::LANGUAGE,
                 Language::Java => tree_sitter_java::LANGUAGE,
                 Language::JavaScript => tree_sitter_javascript::LANGUAGE,
+                Language::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
+                Language::Tsx => tree_sitter_typescript::LANGUAGE_TSX,
+                Language::Python => tree_sitter_python::LANGUAGE,
+                Language::Rust => tree_sitter_rust::LANGUAGE,
+                Language::C => tree_sitter_c::LANGUAGE,
+                Language::Cpp => tree_sitter_cpp::LANGUAGE,
+                Language::CSharp => tree_sitter_c_sharp::LANGUAGE,
+                Language::Kotlin => tree_sitter_kotlin_ng::LANGUAGE,
+                Language::Php => tree_sitter_php::LANGUAGE_PHP,
+                Language::Ruby => tree_sitter_ruby::LANGUAGE,
+                Language::Html => tree_sitter_html::LANGUAGE,
+                Language::Css => tree_sitter_css::LANGUAGE,
+                Language::Sql => tree_sitter_sequel::LANGUAGE,
+                Language::Bash => tree_sitter_bash::LANGUAGE,
+                Language::Lua => tree_sitter_lua::LANGUAGE,
+                Language::Swift => tree_sitter_swift::LANGUAGE,
+                Language::Dart => tree_sitter_dart::LANGUAGE,
             };
             self.parser.set_language(&grammar.into())?;
             self.language = Some(lang);
         }
-        let tree = self
-            .parser
-            .parse(text, None)
-            .ok_or("не удалось разобрать файл")?;
+        let tree = if lang == Language::Kotlin {
+            kotlin::parse(&mut self.parser, text)
+        } else {
+            self.parser.parse(text, None)
+        }
+        .ok_or("не удалось разобрать файл")?;
         let root = tree.root_node();
         let mut unit = Unit {
             text,
@@ -72,7 +99,21 @@ impl Analyzer {
             let descend = match lang {
                 Language::Go => go::visit(&mut unit, node),
                 Language::Java => java::visit(&mut unit, node),
-                Language::JavaScript => javascript::visit(&mut unit, node),
+                Language::JavaScript | Language::TypeScript | Language::Tsx => {
+                    javascript::visit(&mut unit, node)
+                }
+                Language::C | Language::Cpp => cpp::visit(&mut unit, node),
+                Language::Rust => rust::visit(&mut unit, node),
+                Language::Kotlin => kotlin::visit(&mut unit, node),
+                Language::Swift => swift::visit(&mut unit, node),
+                Language::CSharp => csharp::visit(&mut unit, node),
+                Language::Dart => dart::visit(&mut unit, node),
+                Language::Python
+                | Language::Ruby
+                | Language::Bash
+                | Language::Lua
+                | Language::Php => script::visit(&mut unit, node),
+                Language::Html | Language::Css | Language::Sql => web::visit(&mut unit, node),
             };
             if unit.symbols.entries.len() > MAX_SYMBOLS {
                 return Err("слишком много символов в файле".into());
@@ -103,6 +144,12 @@ struct Unit<'a> {
 
 fn field<'a>(node: Node<'a>, name: &str) -> Option<Node<'a>> {
     node.child_by_field_name(name)
+}
+fn child<'a>(node: Node<'a>, kind: &str) -> Option<Node<'a>> {
+    node.children(&mut node.walk()).find(|n| n.kind() == kind)
+}
+fn has(node: Node, kind: &str) -> bool {
+    child(node, kind).is_some()
 }
 fn raw<'a>(node: Node<'_>, text: &'a str) -> &'a str {
     text.get(node.byte_range()).unwrap_or_default()
@@ -141,6 +188,8 @@ fn type_name(mut node: Node<'_>, text: &str) -> String {
             }
             "pointer_type"
             | "generic_type"
+            | "type_annotation"
+            | "type"
             | "variadic_parameter_declaration"
             | "superclass"
             | "class_heritage"
@@ -174,7 +223,29 @@ impl Unit<'_> {
                 "enum_declaration",
                 "annotation_type_declaration",
             ],
-            Language::JavaScript => &["class_declaration", "class", "variable_declarator", "pair"],
+            Language::JavaScript | Language::TypeScript | Language::Tsx => &[
+                "class_declaration",
+                "abstract_class_declaration",
+                "class",
+                "variable_declarator",
+                "pair",
+                "interface_declaration",
+                "type_alias_declaration",
+            ],
+            _ => &[
+                "class_declaration",
+                "interface_declaration",
+                "class_definition",
+                "class",
+                "module",
+                "trait_declaration",
+                "enum_declaration",
+                "struct_item",
+                "trait_item",
+                "impl_item",
+                "class_specifier",
+                "struct_specifier",
+            ],
         };
         ancestor(node, types)
             .and_then(|parent| field(parent, "name").or_else(|| field(parent, "key")))
@@ -193,7 +264,8 @@ impl Unit<'_> {
         if self.interfaces_only {
             let interface = kind == "interface" && node.kind() != "annotation_type_declaration";
             let method = kind == "method"
-                && (node.kind() == "method_elem"
+                && (!concrete && !matches!(self.lang, Language::Go | Language::Java)
+                    || node.kind() == "method_elem"
                     || node.parent().is_some_and(|p| p.kind() == "interface_body"));
             if !(interface || method && !owner.is_empty()) {
                 return None;

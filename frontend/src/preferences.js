@@ -1,5 +1,6 @@
 import {htmlT,t,tError,languages,preference} from './i18n.js';
 import {memorySettings} from './memory-settings.js';
+import {analysisLanguages} from './code-languages.js';
 import './preferences.css';
 
 const pages=[
@@ -120,7 +121,7 @@ export async function openPreferences({api,applySetting,restart,workspace,agent,
  toggle('terminal',t('Системные логи'),'systemLog');
  toggle('analysis',t('Анализ кода'),'codeAnalysis').disabled=!root;
  hint('analysis',root?t('Только для пространства {0}',root):t('Откройте пространство для анализа кода'));
- hint('analysis',t('Java, Go и JavaScript. Индекс сохраняется в .stroka/index внутри пространства.'));
+ hint('analysis',t('Поддерживаются {0}. Индекс сохраняется в .stroka/index внутри пространства.',analysisLanguages));
  let restoreName=false;
  const name=field('agent',t('Имя агента'),'name','text',agent.value??agent.initial,value=>{if(!restoreName)agent.save(value.trim());});
  name.maxLength=64;

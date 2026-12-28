@@ -1,17 +1,22 @@
 use crate::{
     Result, atomic,
-    model::{FileSymbols, MAX_SYMBOLS, safe_path},
+    model::{FileSymbols, Language, MAX_SYMBOLS, safe_path},
     workspace::{Stamp, excluded, open_regular},
 };
-use cap_fs_ext::DirExt;
+use cap_fs_ext::{DirExt, MetadataExt};
 use cap_std::fs::{Dir, File, OpenOptions};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 
-const SNAPSHOT: &str = "symbols-v1.jsonl";
 const VERSION: u8 = 2;
 const MAX_ROW: u64 = 32 * 1024 * 1024;
+
+// Имя берём только из реестра языков. Старый общий снимок и чужие файлы
+// в каталоге не участвуют ни в чтении, ни в очистке.
+fn filename(language: Language) -> String {
+    format!("symbols-{}.jsonl", language.key())
+}
 
 fn child(dir: &Dir, name: &str, create: bool) -> io::Result<Dir> {
     match dir.open_dir_nofollow(name) {
@@ -55,6 +60,7 @@ struct Header {
 }
 
 pub(crate) struct Snapshot {
+    language: Language,
     reader: BufReader<File>,
     position: u64,
     length: u64,
@@ -62,14 +68,15 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
-    pub(crate) fn open(dir: &Dir) -> io::Result<Option<Self>> {
-        let file = match open_regular(dir, SNAPSHOT) {
+    pub(crate) fn open(dir: &Dir, language: Language) -> io::Result<Option<Self>> {
+        let file = match open_regular(dir, &filename(language)) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e),
         };
         let length = file.metadata()?.len();
         Ok(Some(Self {
+            language,
             reader: BufReader::new(file),
             position: 0,
             length,
@@ -94,8 +101,12 @@ impl Snapshot {
             || header.bytes == 0
             || header.bytes as u64 > MAX_ROW
             || self.position + header.bytes as u64 > self.length
+            || Language::from_path(&header.path) != Some(self.language)
             || !safe_path(&header.path)
-            || header.path.split('/').any(excluded)
+            || header
+                .path
+                .rsplit_once('/')
+                .is_some_and(|(path, _)| path.split('/').any(excluded))
         {
             return Err("некорректная запись индекса".into());
         }
@@ -142,6 +153,23 @@ impl Snapshot {
         }
         out.write_all(self.read(item.len)?)
     }
+
+    // Удаляем снимок после исчезновения последнего исходника языка. Если
+    // за время сверки другой процесс уже опубликовал новый, оставляем его.
+    pub(crate) fn remove(self, dir: &Dir) -> io::Result<()> {
+        let name = filename(self.language);
+        let current = match open_regular(dir, &name) {
+            Ok(file) => file.metadata()?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let original = self.reader.get_ref().metadata()?;
+        if (original.dev(), original.ino()) == (current.dev(), current.ino()) {
+            drop(self);
+            dir.remove_file(name)?;
+        }
+        Ok(())
+    }
 }
 
 pub(crate) struct Previous {
@@ -154,6 +182,7 @@ pub(crate) struct Previous {
 
 pub(crate) fn visit(
     root: &Dir,
+    language: Option<Language>,
     include: impl Fn(&str) -> bool,
     needle: &str,
     ignore_case: bool,
@@ -164,35 +193,44 @@ pub(crate) fn visit(
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e.into()),
     };
-    let Some(mut snapshot) = Snapshot::open(&dir)? else {
-        return Ok(());
-    };
-    while let Some(header) = snapshot.header()? {
-        if header.count == 0 || !include(&header.path) {
-            snapshot.skip(header.bytes)?;
+    for &candidate in Language::ALL {
+        if language.is_some_and(|source| !source.related(candidate)) {
             continue;
         }
-        let row = std::str::from_utf8(snapshot.read(header.bytes)?)?;
-        if !needle.is_empty()
-            && !row.contains(needle)
-            && !(ignore_case && row.to_lowercase().contains(needle))
-        {
+        let Some(mut snapshot) = Snapshot::open(&dir, candidate)? else {
             continue;
-        }
-        let symbols: FileSymbols =
-            serde_json::from_str(row).map_err(|_| "повреждён индекс, обновите его")?;
-        if symbols.entries.len() != header.count {
-            return Err("повреждён список символов".into());
-        }
-        if !visitor(header.path, symbols) {
-            break;
+        };
+        while let Some(header) = snapshot.header()? {
+            if header.count == 0 || !include(&header.path) {
+                snapshot.skip(header.bytes)?;
+                continue;
+            }
+            let row = std::str::from_utf8(snapshot.read(header.bytes)?)?;
+            if !needle.is_empty()
+                && !row.contains(needle)
+                && !(ignore_case && row.to_lowercase().contains(needle))
+            {
+                continue;
+            }
+            let symbols: FileSymbols =
+                serde_json::from_str(row).map_err(|_| "повреждён индекс, обновите его")?;
+            if symbols.entries.len() != header.count {
+                return Err("повреждён список символов".into());
+            }
+            if !visitor(header.path, symbols) {
+                return Ok(());
+            }
         }
     }
     Ok(())
 }
 
-pub(crate) fn replace(dir: &Dir, f: impl FnOnce(&mut BufWriter<File>) -> Result<()>) -> Result<()> {
-    atomic::replace(dir, SNAPSHOT, f)
+pub(crate) fn replace(
+    dir: &Dir,
+    language: Language,
+    f: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+) -> Result<()> {
+    atomic::replace(dir, &filename(language), f)
 }
 
 pub(crate) fn write_record(

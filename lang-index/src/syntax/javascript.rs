@@ -1,31 +1,75 @@
 use super::*;
 
+fn bases(node: Node<'_>, src: &str) -> Vec<String> {
+    let mut result = Vec::new();
+    let mut append = |list: Node<'_>| {
+        result.extend(
+            list.named_children(&mut list.walk())
+                .filter(|n| !n.is_extra() && n.kind() != "type_arguments")
+                .take(64 - result.len())
+                .map(|n| type_name(n, src)),
+        );
+    };
+    if let Some(extends) = child(node, "extends_type_clause") {
+        append(extends)
+    }
+    if let Some(heritage) = child(node, "class_heritage") {
+        if has(heritage, "extends_clause") || has(heritage, "implements_clause") {
+            for clause in heritage.named_children(&mut heritage.walk()) {
+                append(clause)
+            }
+        } else {
+            append(heritage)
+        }
+    }
+    result
+}
+
 pub(super) fn visit(unit: &mut Unit<'_>, node: Node<'_>) -> bool {
     let src = unit.text;
     match node.kind() {
         "function_declaration"
         | "generator_function_declaration"
         | "method_definition"
-        | "class_declaration" => {
+        | "class_declaration"
+        | "abstract_class_declaration"
+        | "interface_declaration"
+        | "type_alias_declaration"
+        | "enum_declaration"
+        | "function_signature"
+        | "method_signature"
+        | "abstract_method_signature"
+        | "property_signature" => {
             let Some(name) = field(node, "name") else {
                 return true;
             };
             let kind = match node.kind() {
-                "class_declaration" => "class",
+                "class_declaration" | "abstract_class_declaration" => "class",
+                "interface_declaration" => "interface",
+                "type_alias_declaration" => "type",
+                "enum_declaration" => "enum",
+                "method_signature" | "abstract_method_signature" => "method",
+                "property_signature" => "field",
                 "method_definition" if raw(name, src) == "constructor" => "constructor",
                 "method_definition" => "method",
                 _ => "function",
             };
-            if let Some(d) = unit.emit(node, name, kind, unit.owner(node), true)
-                && kind == "class"
-                && let Some(heritage) = node
-                    .named_children(&mut node.walk())
-                    .find(|n| n.kind() == "class_heritage")
+            let concrete = !node.kind().ends_with("_signature")
+                && !matches!(
+                    node.kind(),
+                    "abstract_class_declaration" | "interface_declaration"
+                );
+            if let Some(d) = unit.emit(node, name, kind, unit.owner(node), concrete)
+                && matches!(kind, "class" | "interface")
             {
-                d.bases.push(type_name(heritage, src));
+                d.bases = bases(node, src);
             }
         }
-        "variable_declarator" | "field_definition" | "pair" | "assignment_expression" => {
+        "variable_declarator"
+        | "public_field_definition"
+        | "field_definition"
+        | "pair"
+        | "assignment_expression" => {
             let Some(name) = field(node, "name")
                 .or_else(|| field(node, "property"))
                 .or_else(|| field(node, "key"))
@@ -45,7 +89,7 @@ pub(super) fn visit(unit: &mut Unit<'_>, node: Node<'_>) -> bool {
                 } else {
                     "method"
                 }
-            } else if node.kind() == "field_definition" {
+            } else if matches!(node.kind(), "field_definition" | "public_field_definition") {
                 "field"
             } else if node.kind() != "variable_declarator"
                 || ancestor(node, &["statement_block", "class_body"]).is_some()

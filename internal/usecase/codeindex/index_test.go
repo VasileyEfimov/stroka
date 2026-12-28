@@ -186,12 +186,12 @@ func TestDebounceAndRefresh(t *testing.T) {
 func TestAffects(t *testing.T) {
 	base := t.TempDir()
 	root := filepath.Join(base, "project")
-	for _, name := range []string{"a.go", "src/app.JAVA", "a.b/file.js", "nested/lib.mjs", "module.cjs"} {
+	for _, name := range []string{"a.go", "src/app.JAVA", "a.b/file.js", "nested/lib.mjs", "module.cjs", "cmake-build-tools.cpp"} {
 		if !affects(root, domain.ProjectEvent{Files: []string{filepath.Join(root, name)}}) {
 			t.Error(name)
 		}
 	}
-	for _, name := range []string{"notes.md", "../project2/a.js", "lib.ts", "node_modules/app.js", "src/.git/a.go", "build/a.go", ".stroka/index/cache.go", ".stroka/.db/User.java", "vendor/go/a.go", "d/.codex/a.go", "config.stroka.json"} {
+	for _, name := range []string{"notes.md", "../project2/a.js", "lib.ts.map", "node_modules/app.js", "src/.git/a.go", "build/a.go", ".stroka/index/cache.go", ".stroka/.db/User.java", "vendor/go/a.go", "d/.codex/a.go", "config.stroka.json"} {
 		path := filepath.Join(root, name)
 		if affects(root, domain.ProjectEvent{Files: []string{path}, Removed: []string{path}, Tree: true}) {
 			t.Error(name)
@@ -203,8 +203,32 @@ func TestAffects(t *testing.T) {
 	if affects(root, domain.ProjectEvent{Directories: []string{filepath.Join(root, ".stroka", "index")}}) {
 		t.Error("кеш")
 	}
+	for _, dir := range strings.Fields(".venv Venv __pycache__ .tox .nox .pytest_cache .mypy_cache .ruff_cache .cache .next .nuxt .dart_tool .build .swiftpm CMakeFiles cmake-build-debug") {
+		path := filepath.Join(root, "sub", dir, "nested")
+		if affects(root, domain.ProjectEvent{Full: true, Scope: domain.ProjectScope{Path: path},
+			Directories: []string{path}, Files: []string{filepath.Join(path, "main.py")}}) {
+			t.Errorf("лишний обход для %q", dir)
+		}
+	}
 	if !affects(root, domain.ProjectEvent{Full: true, Scope: domain.ProjectScope{Path: base}}) || affects(root, domain.ProjectEvent{Full: true, Scope: domain.ProjectScope{Path: filepath.Join(base, "other")}}) {
 		t.Error("область подписки")
+	}
+}
+
+func TestLanguageExtensions(t *testing.T) {
+	root := t.TempDir()
+	for _, ext := range strings.Fields("go java js cjs mjs jsx ts mts cts tsx py pyi pyw rs c h cpp cxx cc hpp hxx hh cs kt kts php rb html htm css sql sh bash lua swift dart") {
+		path := "src/app." + strings.ToUpper(ext)
+		if !affects(root, domain.ProjectEvent{Files: []string{filepath.Join(root, path)}}) {
+			t.Errorf("нет реакции на изменение %s", path)
+		}
+		q := Request{Kind: "definition", Path: path, Overlays: []Overlay{{Path: "other." + ext}}}
+		if err := q.validate(); err != nil {
+			t.Errorf("запрос по %s: %v", path, err)
+		}
+		if err := q.validateResult(Result{Items: []Symbol{{Name: "X", Path: path, End: 1, Line: 1}}}); err != nil {
+			t.Errorf("переход в %s: %v", path, err)
+		}
 	}
 }
 

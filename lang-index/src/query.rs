@@ -1,5 +1,5 @@
 mod go;
-mod java;
+mod inheritance;
 
 use crate::{
     Result, cache,
@@ -32,8 +32,9 @@ impl Documents<'_> {
         }
         cache::visit(
             self.root,
+            Some(self.language),
             |path| {
-                Language::from_path(path) == Some(self.language)
+                Language::from_path(path).is_some_and(|l| self.language.related(l))
                     && !self.buffers.contains_key(path)
                     && include(path)
             },
@@ -123,13 +124,15 @@ pub(crate) fn run(root: &Dir, req: Request) -> Result<Response> {
         return Ok(Response::default());
     }
     let target = target.unwrap_or_default();
-    if let Some(language @ (Language::Go | Language::Java)) = lang
+    if let Some(language) = lang
         && req.kind == Kind::Implementation
         && (target.is_type || !target.owner.is_empty())
     {
         let mut buffers = BTreeMap::from([(req.path.clone(), active)]);
         for overlay in req.overlays.unwrap_or_default() {
-            if Language::from_path(&overlay.path) == lang && !buffers.contains_key(&overlay.path) {
+            if Language::from_path(&overlay.path).is_some_and(|l| language.related(l))
+                && !buffers.contains_key(&overlay.path)
+            {
                 let (symbols, _) = analyzer.parse(&overlay.path, &normalize(overlay.text), None)?;
                 buffers.insert(overlay.path, symbols);
             }
@@ -142,7 +145,7 @@ pub(crate) fn run(root: &Dir, req: Request) -> Result<Response> {
         return if language == Language::Go {
             go::implementations(&documents, &req.path, &target)
         } else {
-            java::implementations(&documents, &req.path, &target)
+            inheritance::implementations(&documents, &req.path, &target)
         };
     }
     let mut matches = Matches::new(req.kind, lang, &req.path, &req.query, target);
@@ -153,7 +156,7 @@ pub(crate) fn run(root: &Dir, req: Request) -> Result<Response> {
     for overlay in req.overlays.unwrap_or_default() {
         let language = Language::from_path(&overlay.path);
         if language.is_some()
-            && (req.kind == Kind::Search || language == lang)
+            && (req.kind == Kind::Search || lang.zip(language).is_some_and(|(a, b)| a.related(b)))
             && overlays.insert(overlay.path.clone())
         {
             let (symbols, _) = analyzer.parse(&overlay.path, &normalize(overlay.text), None)?;
@@ -167,11 +170,17 @@ pub(crate) fn run(root: &Dir, req: Request) -> Result<Response> {
     // не требуют разбора JSON. У интерфейсов Go нет явного списка реализаций.
     let search = req.kind == Kind::Search;
     let needle = matches.needle();
-    let include =
-        |path: &str| !overlays.contains(path) && (search || Language::from_path(path) == lang);
-    cache::visit(root, include, &needle, search, |path, symbols| {
-        matches.scan(&path, symbols);
-        matches.wants_more()
-    })?;
+    let include = |path: &str| !overlays.contains(path);
+    cache::visit(
+        root,
+        if search { None } else { lang },
+        include,
+        &needle,
+        search || lang == Some(Language::Sql),
+        |path, symbols| {
+            matches.scan(&path, symbols);
+            matches.wants_more()
+        },
+    )?;
     Ok(matches.finish())
 }

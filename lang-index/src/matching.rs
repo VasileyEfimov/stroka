@@ -2,7 +2,6 @@ use crate::{
     model::{Declaration, FileSymbols, Kind, Language, Response},
     syntax::Target,
 };
-use std::collections::HashSet;
 
 pub(crate) struct Matches<'a> {
     kind: Kind,
@@ -47,21 +46,33 @@ impl<'a> Matches<'a> {
         self.kind == Kind::Definition || !self.response.truncated
     }
     pub(crate) fn needle(&self) -> String {
-        if self.kind == Kind::Search {
-            self.query.clone()
+        // Поиск до разбора строки JSON должен учитывать экранированные имена.
+        let name = if self.kind == Kind::Search {
+            &self.query
         } else {
-            self.target.name.clone()
+            &self.target.name
+        };
+        if name.contains(['"', '\\']) || name.contains(char::is_control) {
+            return String::new();
+        }
+        if self.lang == Some(Language::Sql) {
+            name.to_lowercase()
+        } else {
+            name.clone()
         }
     }
 
     pub(crate) fn scan(&mut self, path: &str, symbols: FileSymbols) {
-        if self.kind != Kind::Search && Language::from_path(path) != self.lang {
+        if self.kind != Kind::Search
+            && !Language::from_path(path)
+                .zip(self.lang)
+                .is_some_and(|(a, b)| a.related(b))
+        {
             return;
         }
-        let implementations = self.implementations(&symbols);
         let module = !self.target.module.is_empty() && self.matches_module(path, &symbols.package);
         for d in symbols.entries {
-            if !d.symbol.valid() {
+            if d.symbol.kind == "impl" || !d.symbol.valid() {
                 continue;
             }
             if self.kind == Kind::Definition {
@@ -77,7 +88,7 @@ impl<'a> Matches<'a> {
                     self.best = score;
                 }
             } else if self.kind == Kind::Implementation {
-                if !self.is_implementation(&d, &implementations) {
+                if !self.is_implementation(&d) {
                     continue;
                 }
             } else if !self.query.is_empty() && !d.symbol.name.to_lowercase().contains(&self.query)
@@ -101,7 +112,13 @@ impl<'a> Matches<'a> {
                     || (!package.is_empty() && module.rsplit('/').next() == Some(package))
             }
             Some(Language::Java) => stem.ends_with(module),
-            Some(Language::JavaScript) => {
+            Some(Language::Python) => {
+                stem == module
+                    || stem
+                        .strip_suffix(module)
+                        .is_some_and(|prefix| prefix.ends_with('/'))
+            }
+            Some(Language::JavaScript | Language::TypeScript | Language::Tsx) => {
                 let mut segments: Vec<_> = self.source.split('/').collect();
                 segments.pop();
                 for part in module.split('/') {
@@ -123,10 +140,22 @@ impl<'a> Matches<'a> {
     }
 
     fn rank(&self, d: &Declaration, path: &str, module: bool) -> Option<u32> {
-        if d.symbol.name != self.target.name {
+        if d.symbol.name != self.target.name
+            && !(self.lang == Some(Language::Sql)
+                && d.symbol.name.eq_ignore_ascii_case(&self.target.name))
+        {
             return None;
         }
-        let mut rank = 0;
+        let mut rank = match self.target.web_kind {
+            "id" if d.symbol.kind == "id" => 50,
+            "id" if d.symbol.kind == "selector" => 10,
+            "" => 0,
+            kind if kind == d.symbol.kind => 10,
+            _ => return None,
+        };
+        if d.concrete && matches!(self.lang, Some(Language::C | Language::Cpp)) {
+            rank += 8
+        }
         if !self.target.owner.is_empty() && d.symbol.owner == self.target.owner {
             rank += 1000;
         }
@@ -157,44 +186,23 @@ impl<'a> Matches<'a> {
         Some(rank)
     }
 
-    fn implementations(&self, symbols: &FileSymbols) -> HashSet<String> {
-        let mut owners = HashSet::new();
-        if self.kind != Kind::Implementation {
-            return owners;
-        }
-        if !self.target.owner.is_empty() {
-            for ty in &symbols.entries {
-                if ty.bases.contains(&self.target.owner) {
-                    owners.insert(ty.symbol.name.clone());
+    // Типы и методы с известным владельцем обрабатывает запрос по графу.
+    // Здесь остаются свободные функции и вызовы с неизвестным получателем.
+    fn is_implementation(&self, d: &Declaration) -> bool {
+        d.concrete
+            && self.target.name == d.symbol.name
+            && matches!(d.symbol.kind.as_str(), "function" | "method")
+            && match (&self.target.params, &d.params) {
+                (Some(expected), Some(actual))
+                    if !matches!(
+                        self.lang,
+                        Some(Language::JavaScript | Language::Python | Language::Ruby)
+                    ) =>
+                {
+                    same_types(expected, actual)
                 }
+                _ => true,
             }
-        }
-        owners
-    }
-
-    fn is_implementation(&self, d: &Declaration, owners: &HashSet<String>) -> bool {
-        if !d.concrete {
-            return false;
-        }
-        if self.target.is_type {
-            return is_type(&d.symbol.kind)
-                && (d.bases.contains(&self.target.name) || owners.contains(&d.symbol.name));
-        }
-        if self.target.name != d.symbol.name
-            || !matches!(d.symbol.kind.as_str(), "function" | "method")
-        {
-            return false;
-        }
-        if let (Some(expected), Some(actual)) = (&self.target.params, &d.params)
-            && self.lang != Some(Language::JavaScript)
-            && !same_types(expected, actual)
-        {
-            return false;
-        }
-        self.lang == Some(Language::Go)
-            || self.target.owner.is_empty()
-            || owners.contains(&d.symbol.owner)
-            || self.target.owner == d.symbol.owner
     }
 }
 

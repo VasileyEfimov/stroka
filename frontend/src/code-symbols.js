@@ -6,7 +6,9 @@ const headings={
  definition:t('Объявления'), implementation:t('Реализации'),
 };
 const kinds={method:'M',class:'C',enum:'E',type:'T',struct:'S',record:'R',field:'F',
- function:'ƒ',constructor:'C',variable:'V',const:'K',interface:'I'};
+ function:'ƒ',constructor:'C',variable:'V',const:'K',interface:'I',trait:'I',module:'M',namespace:'N',
+ table:'T',view:'V',index:'I',procedure:'P',column:'C',schema:'S',id:'#',selector:'#',tag:'<>',
+ animation:'A',macro:'!',property:'P',alias:'A'};
 
 // Данные приходят из исходников проекта. Сигнатуры, имена и пути
 // вставляются только как текст, в том числе в подсказки.

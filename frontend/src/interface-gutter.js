@@ -1,5 +1,6 @@
 import {t} from './i18n.js';
 import {ui} from './ide-zoom.js';
+import {analysisLanguage} from './code-languages.js';
 import {contextMenu} from './tree-appearance.js';
 import './interface-gutter.css';
 
@@ -43,7 +44,7 @@ export function setupInterfaceGutter({pane,root,active,filename,read,navigate}){
  }
 
  async function load(doc){
-  if(!valid(doc)||!doc.text.includes('interface'))return;
+  if(!valid(doc)||!doc.marker.test(doc.text))return;
   try{
    const {items}=await read(doc);
    if(!valid(doc))return;
@@ -67,21 +68,21 @@ export function setupInterfaceGutter({pane,root,active,filename,read,navigate}){
 
  function sync(){
   const tab=active(),file=tab?.format==='text'&&filename(tab.path);
-  const supported=file&&/\.(?:go|java)$/i.test(file);
-  if(supported&&valid(current))return;
-  if(!supported&&!current)return;
+  const marker=file&&analysisLanguage(file)?.marker;
+  if(marker&&valid(current))return;
+  if(!marker&&!current)return;
   clearTimeout(timer);
   menu?.remove();menu=null;
   const previous=current;
   current=null;
-  pane.classList.toggle('has-interface-links',!!supported);
-  if(supported){
+  pane.classList.toggle('has-interface-links',!!marker);
+  if(marker){
    const saved=cache.get(tab);
    if(saved?.text===tab.text&&saved.path===tab.path&&saved.root===root()){
     current=saved;
    }else{
     cache.delete(tab);
-    const doc={root:root(),tab,path:tab.path,file,text:tab.text,kind:'interfaces',offset:0};
+    const doc={root:root(),tab,path:tab.path,file,marker,text:tab.text,kind:'interfaces',offset:0};
     current=doc;
     // Не сериализуем исходник во время набора. Прокрутка и смена
     // масштаба могут обновлять номера строк без запуска парсера.

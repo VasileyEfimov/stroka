@@ -1,8 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {gunzipSync} from 'node:zlib';
 import {withLangIndex} from '../lang-index.mjs';
 
 // Имитируем артефакты компиляторов в отдельном корне. Проверяем, какой
@@ -18,6 +19,7 @@ function fixture(t, options = {}, fail = '') {
   const config = {root, stage, os:'macos', host:'darwin', arch:'arm64', universal:true, env:{}, ...options};
   const steps = [];
   const data = file => readFileSync(file, 'utf8');
+  const unpacked = () => gunzipSync(readFileSync(worker)).toString('utf8');
   const run = (tool, args, opts) => {
     if (tool === 'cargo') {
       assert.ok(args.includes('--release') && args.includes('--locked'));
@@ -49,7 +51,8 @@ function fixture(t, options = {}, fail = '') {
         steps.push('verify');
       }
     } else if (tool === 'go') {
-      if (config.os === 'macos') assert.equal(data(worker), data(join(stage, 'stroka-index')));
+      if (process.platform !== 'win32') assert.equal(statSync(worker).mode & 0o777, 0o600);
+      if (config.os === 'macos') assert.equal(unpacked(), data(join(stage, 'stroka-index')));
       assert.equal(args.includes('^TestPrivateExecutable$'), config.os === 'windows' && config.host === 'linux');
       steps.push('go');
     } else {
@@ -62,7 +65,7 @@ function fixture(t, options = {}, fail = '') {
     if (steps.at(-1) === fail) throw Error(fail);
   };
   const build = () => withLangIndex(config, () => {
-    steps.push('wails:' + data(worker));
+    steps.push('wails:' + unpacked());
     if (fail === 'wails') throw Error(fail);
   }, run);
   return {worker, steps, build};
@@ -80,6 +83,13 @@ test('один срез Intel подписывается без объедине
   const {steps, build} = fixture(t, {universal:false, arch:'x64'});
   build();
   assert.deepEqual(steps, ['x86_64-apple-darwin','arch','sign','verify','query','go','wails:x86_64-apple-darwin:signed']);
+});
+
+test('нативная сборка Linux получает сжатую программу', t => {
+  const {worker, steps, build} = fixture(t, {os:'linux', host:'linux', arch:'x64'});
+  build();
+  assert.deepEqual(steps, ['native','go','wails:native']);
+  assert.equal(existsSync(worker), false);
 });
 
 test('ошибка сборки не оставляет ресурс и не удаляет файл другой сборки', t => {

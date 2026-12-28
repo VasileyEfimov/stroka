@@ -5,14 +5,18 @@
 package indexbin
 
 import (
+	"compress/gzip"
 	_ "embed"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 )
+
+const maxExecutableSize = 256 << 20
 
 // Строка хранится в отображении самого исполняемого файла. До первого
 // запроса её страницы не нужно читать, распаковывать или копировать в кучу.
@@ -61,10 +65,7 @@ func (e *executable) path(data string) (string, error) {
 		_ = os.Remove(dir)
 		return "", err
 	}
-	n, err := io.WriteString(f, data)
-	if err == nil && n != len(data) {
-		err = io.ErrShortWrite
-	}
+	err = unpack(f, data, maxExecutableSize)
 	if err = errors.Join(err, f.Close()); err != nil {
 		_ = os.Remove(path)
 		_ = os.Remove(dir)
@@ -72,6 +73,39 @@ func (e *executable) path(data string) (string, error) {
 	}
 	e.file = path
 	return path, nil
+}
+
+// Распаковываем из отображения программы сразу в закрытый для других
+// пользователей каталог. Проверку CRC gzip выполняет только при чтении до
+// конца потока. На точной границе лимита дочитываем его без записи на диск.
+func unpack(out io.Writer, data string, limit int64) error {
+	src := strings.NewReader(data)
+	reader, err := gzip.NewReader(src)
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+	reader.Multistream(false)
+	n, err := io.Copy(out, io.LimitReader(reader, limit))
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return errors.New("пустой образ индексатора")
+	}
+	if n == limit {
+		extra, err := io.Copy(io.Discard, io.LimitReader(reader, 1))
+		if err != nil {
+			return err
+		}
+		if extra > 0 {
+			return errors.New("превышен размер образа индексатора")
+		}
+	}
+	if src.Len() != 0 {
+		return errors.New("лишние данные после образа индексатора")
+	}
+	return nil
 }
 
 func (e *executable) close() {

@@ -3,10 +3,15 @@
 package indexbin
 
 import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 
@@ -38,8 +43,22 @@ func TestPrivateExecutable(t *testing.T) {
 			t.Fatalf("создано несколько копий: %v", paths)
 		}
 	}
-	data, err := os.ReadFile(path)
-	if err != nil || len(data) == 0 || string(data) != image {
+	z, err := gzip.NewReader(strings.NewReader(image))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := sha256.New()
+	size, err := io.Copy(expected, z)
+	if err = errors.Join(err, z.Close()); err != nil || size == 0 {
+		t.Fatal("не удалось прочитать встроенную программу", err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual := sha256.New()
+	_, err = io.Copy(actual, f)
+	if err = errors.Join(err, f.Close()); err != nil || !bytes.Equal(expected.Sum(nil), actual.Sum(nil)) {
 		t.Fatal("не совпала встроенная программа", err)
 	}
 	if !filepath.IsAbs(path) || (filepath.Ext(path) == ".exe") != (runtime.GOOS == "windows") {
@@ -61,6 +80,66 @@ func TestPrivateExecutable(t *testing.T) {
 	}
 	if _, err := e.path(image); !errors.Is(err, os.ErrClosed) {
 		t.Fatal("повторный запуск", err)
+	}
+}
+
+func packed(t *testing.T, data string) string {
+	t.Helper()
+	var buf strings.Builder
+	z := gzip.NewWriter(&buf)
+	_, err := io.WriteString(z, data)
+	if err = errors.Join(err, z.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
+}
+
+func TestInvalidImageLeavesNoExecutable(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, dir)
+	}
+	valid := packed(t, "index")
+	badCRC := []byte(valid)
+	badCRC[len(valid)-8] ^= 1
+	var e executable
+	defer e.close()
+	for name, broken := range map[string]string{
+		"header": "not gzip", "empty": packed(t, ""),
+		"short": valid[:len(valid)-1], "checksum": string(badCRC),
+		"trailing": valid + "extra", "multiple": valid + valid,
+	} {
+		if path, err := e.path(broken); err == nil || path != "" {
+			t.Fatalf("%s: принят повреждённый архив %q", name, path)
+		}
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Fatalf("%s: остались временные файлы %v, %v", name, entries, err)
+		}
+	}
+	if _, err := e.path(valid); err != nil {
+		t.Fatal("не удалось повторить распаковку", err)
+	}
+}
+
+func TestExecutableSizeLimit(t *testing.T) {
+	const limit = 1024
+	for _, size := range []int{limit - 1, limit, limit + 1} {
+		want := strings.Repeat("x", size)
+		data := packed(t, want)
+		var out strings.Builder
+		err := unpack(&out, data, limit)
+		if size > limit {
+			if err == nil || out.Len() > limit {
+				t.Fatal("распаковка за пределами лимита", out.Len(), err)
+			}
+		} else if err != nil || out.String() != want {
+			t.Fatal("неверная распаковка", size, err)
+		}
+	}
+	data := []byte(packed(t, strings.Repeat("x", limit)))
+	data[len(data)-8] ^= 1
+	if err := unpack(io.Discard, string(data), limit); !errors.Is(err, gzip.ErrChecksum) {
+		t.Fatal("нет проверки CRC на границе лимита", err)
 	}
 }
 

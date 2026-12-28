@@ -54,7 +54,9 @@ func (q Request) ResultLimit() int {
 
 func source(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".java", ".go", ".js", ".cjs", ".mjs":
+	case ".java", ".go", ".js", ".cjs", ".mjs", ".jsx", ".ts", ".mts", ".cts", ".tsx",
+		".py", ".pyi", ".pyw", ".rs", ".c", ".h", ".cpp", ".cxx", ".cc", ".hpp", ".hxx", ".hh",
+		".cs", ".kt", ".kts", ".php", ".rb", ".html", ".htm", ".css", ".sql", ".sh", ".bash", ".lua", ".swift", ".dart":
 		return true
 	}
 	return false
@@ -211,43 +213,48 @@ func (q Request) validInterfaces(items []Symbol) bool {
 // Наблюдатель может покрывать весь родительский Git-репозиторий. События
 // соседних проектов и сама запись кеша не запускают повторный обход.
 func affects(root string, event domain.ProjectEvent) bool {
-	if event.Full && (contains(event.Scope.Path, root) || contains(root, event.Scope.Path)) {
-		return true
+	if event.Full {
+		rel, err := filepath.Rel(event.Scope.Path, root)
+		if err == nil && filepath.IsLocal(rel) || watchedDirectory(root, event.Scope.Path) {
+			return true
+		}
 	}
 	for _, path := range event.Files {
-		rel, err := filepath.Rel(root, path)
-		if err != nil || !filepath.IsLocal(rel) || excluded(filepath.ToSlash(rel)) {
-			continue
-		}
-		if source(path) {
+		if source(path) && watchedDirectory(root, filepath.Dir(path)) {
 			return true
 		}
 	}
 	// При перемещении целого поддерева ОС может прислать только имя
 	// каталога. В этом случае достаточно сверить метаданные.
 	for _, dir := range event.Directories {
-		rel, err := filepath.Rel(root, dir)
-		if err == nil && filepath.IsLocal(rel) && !excluded(filepath.ToSlash(rel)) {
+		if watchedDirectory(root, dir) {
 			return true
 		}
 	}
 	return false
 }
 
-func contains(parent, path string) bool {
-	rel, err := filepath.Rel(parent, path)
-	return err == nil && filepath.IsLocal(rel)
-}
-
-func excluded(rel string) bool {
-	for part := range strings.SplitSeq(rel, "/") {
+// Исключения обхода индексатора относятся только к каталогам. Например,
+// файл cmake-build-tools.cpp в корне всё ещё исходник проекта.
+func watchedDirectory(root, dir string) bool {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || !filepath.IsLocal(rel) {
+		return false
+	}
+	for part := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
 		if part == "Корзина" {
-			return true
+			return false
 		}
-		switch strings.ToLower(part) {
-		case ".git", ".stroka", ".codex", "node_modules", "target", "vendor", "build", "dist", "out", ".gradle", ".idea", ".vscode":
-			return true
+		name := strings.ToLower(part)
+		switch name {
+		case ".git", ".stroka", ".codex", "node_modules", "target", "vendor", "build", "dist", "out", ".gradle", ".idea", ".vscode",
+			".venv", "venv", "__pycache__", ".tox", ".nox", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache",
+			".next", ".nuxt", ".dart_tool", ".build", ".swiftpm", "cmakefiles":
+			return false
+		}
+		if strings.HasPrefix(name, "cmake-build-") {
+			return false
 		}
 	}
-	return false
+	return true
 }

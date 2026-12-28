@@ -1,6 +1,7 @@
 import {execFileSync} from 'node:child_process';
-import {chmodSync, constants, copyFileSync, realpathSync, unlinkSync} from 'node:fs';
+import {chmodSync, closeSync, constants, copyFileSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {gzipSync} from 'node:zlib';
 
 // Сборка Go с //go:embed требует ровно один файл по фиксированному пути.
 // Промежуточные файлы Cargo и подписанные копии держим вне исходников Go.
@@ -57,10 +58,12 @@ export function withLangIndex({
     binary = cargo();
   }
 
-  // Если другая сборка уже владеет ресурсом, не трогаем её файл даже
-  // при ошибке. Убираем только успешно созданную нами копию.
-  copyFileSync(binary, worker, constants.COPYFILE_EXCL);
+  // Сжимаем готовый файл после всех проверок и подписи. Отдельный open
+  // позволяет удалить неполную запись и не тронуть файл другой сборки.
+  const image = gzipSync(readFileSync(binary), {level: 6});
+  const fd = openSync(worker, 'wx', 0o600);
   try {
+    try { writeFileSync(fd, image); } finally { closeSync(fd); }
     // При кросс-сборке проверяем извлечение и очистку, не запускаем PE на Linux.
     const tests = ['test', '-tags', 'lang_index'];
     if (crossWindows) tests.push('-run', '^TestPrivateExecutable$');

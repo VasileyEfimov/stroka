@@ -1,16 +1,13 @@
 //! Строим только связи extends/implements. Объявления методов из снимка
 //! читаем вторым проходом по имени, без хранения целых классов в памяти.
 use super::Documents;
-use crate::{Result, matching::same_types, model::Response, syntax::Target};
+use crate::{
+    Result,
+    matching::same_types,
+    model::{Language, Response},
+    syntax::Target,
+};
 use std::collections::{HashMap, HashSet};
-
-fn qualified(package: &str, name: &str) -> String {
-    if package.is_empty() {
-        name.into()
-    } else {
-        format!("{package}.{name}")
-    }
-}
 
 fn descendants(edges: &HashMap<String, Vec<String>>, root: &str) -> HashSet<String> {
     let mut pending = vec![root];
@@ -52,7 +49,16 @@ pub(super) fn implementations(docs: &Documents, source: &str, target: &Target) -
     } else {
         &target.owner
     };
-    let root = if target.module.is_empty() {
+    let java = docs.language == Language::Java;
+    // Только Java записывает полные имена баз с пакетами.
+    let qualified = |package: &str, name: &str| {
+        if java && !package.is_empty() {
+            format!("{package}.{name}")
+        } else {
+            name.to_string()
+        }
+    };
+    let root = if !java || target.module.is_empty() {
         qualified(&docs.buffers[source].package, name)
     } else {
         target.module.replace('/', ".")
@@ -74,7 +80,9 @@ pub(super) fn implementations(docs: &Documents, source: &str, target: &Target) -
         },
     )?;
     let children = descendants(&edges, &root);
-    let needle = if target.is_type {
+    let needle = if target.is_type && matches!(docs.language, Language::Rust | Language::Swift) {
+        ""
+    } else if target.is_type {
         "\"bases\":["
     } else {
         &target.name
@@ -93,17 +101,26 @@ pub(super) fn implementations(docs: &Documents, source: &str, target: &Target) -
                     continue;
                 }
                 let matches = if target.is_type {
-                    matches!(symbol.kind.as_str(), "class" | "enum" | "record")
-                        && children.contains(&qualified(&file.package, &symbol.name))
+                    matches!(
+                        symbol.kind.as_str(),
+                        "class" | "enum" | "record" | "struct" | "type"
+                    ) && children.contains(&qualified(&file.package, &symbol.name))
                 } else if symbol.kind == "method" && symbol.name == target.name {
                     let owner = qualified(&file.package, &symbol.owner);
                     (children.contains(&owner) || !interface && owner == root)
-                        && target.params.as_ref().is_none_or(|expected| {
-                            d.params
-                                .as_ref()
-                                .is_some_and(|actual| same_types(expected, actual))
-                        })
-                        && compatible_return(&target.returns, &d.returns)
+                        && match (&target.params, &d.params) {
+                            (None, _) => true,
+                            (Some(expected), Some(actual)) if java => same_types(expected, actual),
+                            (Some(expected), Some(actual)) => {
+                                expected.len() == actual.len()
+                                    || matches!(
+                                        docs.language,
+                                        Language::JavaScript | Language::Python | Language::Ruby
+                                    )
+                            }
+                            (_, None) => !java,
+                        }
+                        && (!java || compatible_return(&target.returns, &d.returns))
                 } else {
                     false
                 };

@@ -60,9 +60,11 @@ impl Stamp {
 }
 
 pub(crate) fn excluded(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
     name == "Корзина"
+        || lower.starts_with("cmake-build-")
         || matches!(
-            name.to_ascii_lowercase().as_str(),
+            lower.as_str(),
             ".git"
                 | ".stroka"
                 | ".codex"
@@ -75,14 +77,31 @@ pub(crate) fn excluded(name: &str) -> bool {
                 | ".gradle"
                 | ".idea"
                 | ".vscode"
+                | ".venv"
+                | "venv"
+                | "__pycache__"
+                | ".tox"
+                | ".nox"
+                | ".pytest_cache"
+                | ".mypy_cache"
+                | ".ruff_cache"
+                | ".cache"
+                | ".next"
+                | ".nuxt"
+                | ".dart_tool"
+                | ".build"
+                | ".swiftpm"
+                | "cmakefiles"
         )
 }
+
+pub(crate) type Files = BTreeMap<String, Stamp>;
 
 fn collect(
     dir: &Dir,
     prefix: &str,
     depth: u32,
-    files: &mut BTreeMap<String, Stamp>,
+    files: &mut BTreeMap<Language, Files>,
     skipped: &mut usize,
 ) -> io::Result<()> {
     for entry in dir.entries()? {
@@ -94,7 +113,11 @@ fn collect(
             *skipped += 1;
             continue;
         };
-        if excluded(&name) {
+        let Ok(kind) = entry.file_type() else {
+            *skipped += 1;
+            continue;
+        };
+        if kind.is_dir() && excluded(&name) {
             continue;
         }
         let rel = format!("{prefix}{name}");
@@ -102,10 +125,6 @@ fn collect(
             *skipped += 1;
             continue;
         }
-        let Ok(kind) = entry.file_type() else {
-            *skipped += 1;
-            continue;
-        };
         if kind.is_dir() {
             if depth >= 128
                 || dir
@@ -115,11 +134,13 @@ fn collect(
             {
                 *skipped += 1;
             }
-        } else if kind.is_file() && Language::from_path(&rel).is_some() {
+        } else if kind.is_file()
+            && let Some(language) = Language::from_path(&rel)
+        {
             let stamp = entry.metadata().and_then(|info| Stamp::new(&info));
             match stamp {
                 Ok(stamp) if stamp.size <= MAX_FILE as u64 => {
-                    files.insert(rel, stamp);
+                    files.entry(language).or_default().insert(rel, stamp);
                 }
                 _ => *skipped += 1,
             }
@@ -173,7 +194,7 @@ pub(crate) fn source(root: &Dir, path: &str, stamp: Stamp) -> io::Result<String>
     Ok(normalize(text))
 }
 
-pub(crate) fn files(root: &Dir, skipped: &mut usize) -> io::Result<BTreeMap<String, Stamp>> {
+pub(crate) fn files(root: &Dir, skipped: &mut usize) -> io::Result<BTreeMap<Language, Files>> {
     let mut files = BTreeMap::new();
     collect(root, "", 0, &mut files, skipped)?;
     Ok(files)

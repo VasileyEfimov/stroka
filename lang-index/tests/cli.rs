@@ -70,8 +70,9 @@ impl Project {
     fn index(&self) -> Vec<Value> {
         self.run("index", Value::Null)
     }
-    fn snapshot(&self) -> PathBuf {
-        self.0.join(".stroka/index/symbols-v1.jsonl")
+
+    fn snapshot(&self, key: &str) -> PathBuf {
+        self.0.join(format!(".stroka/index/symbols-{key}.jsonl"))
     }
 }
 
@@ -106,6 +107,22 @@ fn incremental_update_and_removal() {
         "build",
         "out",
         "dist",
+        ".venv",
+        "venv",
+        "__pycache__",
+        ".tox",
+        ".nox",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".cache",
+        ".next",
+        ".nuxt",
+        ".dart_tool",
+        ".build",
+        ".swiftpm",
+        "CMakeFiles",
+        "cmake-build-release",
         "Корзина",
     ] {
         p.file(&format!("{folder}/skip.js"), "function hidden() {}");
@@ -116,14 +133,14 @@ fn incremental_update_and_removal() {
         cold.last().unwrap(),
         &json!({"parsed":3,"files":3,"symbols":4,"skipped":0,"reused":0})
     );
-    let original = fs::read_to_string(p.snapshot()).unwrap();
+    let original = fs::read_to_string(p.snapshot("js")).unwrap();
     assert!(!original.contains("НЕ ДОЛЖНО ПОПАСТЬ"));
     assert_eq!(
         fs::read_to_string(p.0.join(".stroka/index/.gitignore")).unwrap(),
         "*\n"
     );
     assert!(!p.0.join(".gitignore").exists());
-    let saved = fs::metadata(p.snapshot()).unwrap().modified().unwrap();
+    let saved = fs::metadata(p.snapshot("js")).unwrap().modified().unwrap();
     p.file("x.txt", "не исходник");
     let warm = p.index();
     assert_eq!(
@@ -132,7 +149,7 @@ fn incremental_update_and_removal() {
     );
     assert_eq!(
         saved,
-        fs::metadata(p.snapshot()).unwrap().modified().unwrap()
+        fs::metadata(p.snapshot("js")).unwrap().modified().unwrap()
     );
     assert_eq!(
         p.query(json!({"kind":"search","query":"КЛАСС"}))["items"][0]["path"],
@@ -148,8 +165,109 @@ fn incremental_update_and_removal() {
     assert_eq!(all["items"].as_array().unwrap().len(), 3);
     assert!(all.to_string().contains("NewGo"));
     assert!(!all.to_string().contains("boot"));
-    fs::write(p.snapshot(), b"broken").unwrap();
-    assert_eq!(p.index().last().unwrap()["parsed"], 2);
+    assert!(!p.snapshot("js").exists());
+    fs::write(p.snapshot("go"), b"broken").unwrap();
+    let repaired = p.index();
+    assert_eq!(repaired[0], json!({"processed":0,"total":1}));
+    assert_eq!(repaired.last().unwrap()["parsed"], 1);
+    assert_eq!(repaired.last().unwrap()["reused"], 1);
+    assert_eq!(p.index().last().unwrap()["reused"], 2);
+}
+
+#[test]
+fn absent_languages_leave_no_snapshot_and_unknown_files_survive() {
+    let p = Project::new();
+    p.file("README.md", "Только текст");
+    let empty = vec![json!({"parsed":0,"files":0,"symbols":0,"skipped":0,"reused":0})];
+    assert_eq!(p.index(), empty);
+    assert!(!p.0.join(".stroka").exists());
+    for key in ["v1", "other"] {
+        p.file(
+            &format!(".stroka/index/symbols-{key}.jsonl"),
+            "старые данные",
+        );
+    }
+    p.file("cmake-build-demo.mjs", "export function demo() {}");
+    p.index();
+    let cache = p.0.join(".stroka/index");
+    assert_eq!(fs::read_dir(&cache).unwrap().count(), 3);
+    assert!(p.snapshot("js").is_file());
+    assert_eq!(
+        p.query(json!({"kind":"search"}))["items"][0]["name"],
+        "demo"
+    );
+    fs::remove_file(p.0.join("cmake-build-demo.mjs")).unwrap();
+    let delta = p.index();
+    assert_eq!(delta[0], json!({"processed":0,"total":1}));
+    assert_eq!(delta.last(), empty.last());
+    assert_eq!(p.index(), empty);
+    assert_eq!(p.query(json!({"kind":"search"}))["items"], json!([]));
+    assert_eq!(fs::read_dir(cache).unwrap().count(), 2);
+    for key in ["v1", "other"] {
+        assert_eq!(
+            fs::read_to_string(p.snapshot(key)).unwrap(),
+            "старые данные"
+        );
+    }
+}
+
+#[test]
+fn update_copies_records_only_in_the_changed_language() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let p = Project::new();
+    p.file("app.js", "function app() {}");
+    p.file("other.cjs", "function other() {}");
+    p.file("lib.go", "package lib\nfunc Go(){}");
+    p.index();
+    let go = p.snapshot("go");
+    let js = p.snapshot("js");
+    assert!(!fs::read_to_string(&go).unwrap().contains("app.js"));
+    let before = fs::read_to_string(&js).unwrap();
+    assert!(!before.contains("lib.go"));
+    // Собственная дата различает сохранённый и переписанный снимок даже
+    // при грубой точности времени на файловой системе тестового каталога.
+    fs::File::options()
+        .write(true)
+        .open(&go)
+        .unwrap()
+        .set_modified(UNIX_EPOCH + Duration::from_secs(1_000_000_000))
+        .unwrap();
+    let saved = fs::metadata(&go).unwrap().modified().unwrap();
+    p.file("app.js", "function updated() {}");
+    let delta = p.index();
+    assert_eq!(delta[0], json!({"processed":0,"total":1}));
+    assert_eq!(delta.last().unwrap()["reused"], 2);
+    assert_eq!(fs::metadata(&go).unwrap().modified().unwrap(), saved);
+    let after = fs::read_to_string(js).unwrap();
+    assert!(after.contains("updated"));
+    assert_eq!(before.lines().count(), 4);
+    assert!(before.lines().skip(2).eq(after.lines().skip(2)));
+}
+
+#[test]
+fn unrelated_lookup_ignores_damaged_snapshot_and_repair_checks_paths() {
+    let p = Project::new();
+    p.file("lib.js", "export function invoke() {}");
+    p.file("lib.go", "package lib\nfunc Go(){}");
+    p.index();
+    let go = p.snapshot("go");
+    let original = fs::read_to_string(&go).unwrap();
+    for damaged in [
+        fs::read_to_string(p.snapshot("js")).unwrap(),
+        original.replace("lib.go", "../lib.go"),
+        original.replace("lib.go", ".venv/lib.go"),
+        format!("{original}{original}"),
+        original[..original.len() - 1].to_owned(),
+    ] {
+        fs::write(&go, damaged).unwrap();
+        let response = p.query(request("definition", "caller.js", "invoke()", "invoke"));
+        assert_eq!(response["items"][0]["path"], "lib.js");
+        let delta = p.index();
+        assert_eq!(delta[0], json!({"processed":0,"total":1}));
+        assert_eq!(delta.last().unwrap()["parsed"], 1);
+        assert_eq!(delta.last().unwrap()["reused"], 1);
+        assert_eq!(fs::read_to_string(&go).unwrap(), original);
+    }
 }
 
 #[test]
@@ -172,7 +290,7 @@ fn js_import_overlay_and_position() {
     assert_eq!(hit["end"], hit["start"].as_u64().unwrap() + 3);
     assert_eq!(hit["signature"], "run(параметр)");
     assert!(
-        !fs::read_to_string(p.snapshot())
+        !fs::read_to_string(p.snapshot("js"))
             .unwrap()
             .contains("параметр")
     );
@@ -242,7 +360,7 @@ fn outline_ignores_comments_and_limits_output() {
             .unwrap()
             .is_empty()
     );
-    assert!(!p.snapshot().exists());
+    assert!(!p.snapshot("js").exists());
     let many = (0..205)
         .map(|id| format!("function fn{id}(){{}}\n"))
         .collect::<String>();
@@ -285,7 +403,7 @@ fn links_cannot_escape_or_redirect_storage() {
     use std::os::unix::fs::symlink;
     let outside = Project::new();
     outside.file("external.js", "function secret(){}");
-    for path in [".stroka", ".stroka/index", ".stroka/index/symbols-v1.jsonl"] {
+    for path in [".stroka", ".stroka/index", ".stroka/index/symbols-js.jsonl"] {
         let p = Project::new();
         let dest = p.0.join(path);
         fs::create_dir_all(dest.parent().unwrap()).unwrap();
@@ -308,7 +426,7 @@ fn hard_limit_keeps_last_snapshot() {
     let p = Project::new();
     p.file("first.js", "function works(){}");
     p.index();
-    let valid = fs::read(p.snapshot()).unwrap();
+    let valid = fs::read(p.snapshot("js")).unwrap();
     for invalid in ["63", "4097", "none"] {
         let out = p.output("index", Value::Null, invalid);
         assert!(!out.status.success());
@@ -318,9 +436,9 @@ fn hard_limit_keeps_last_snapshot() {
     p.file("many.js", &"x();".repeat(1_000_000));
     let out = p.output("index", Value::Null, "64");
     assert!(!out.status.success());
-    assert_eq!(fs::read(p.snapshot()).unwrap(), valid);
+    assert_eq!(fs::read(p.snapshot("js")).unwrap(), valid);
     assert_eq!(
-        fs::read_dir(p.snapshot().parent().unwrap())
+        fs::read_dir(p.snapshot("js").parent().unwrap())
             .unwrap()
             .count(),
         2
@@ -355,8 +473,10 @@ fn go_implementation_requires_all_methods_in_same_package() {
 #[test]
 fn interfaces_list_only_current_declarations_without_cache() {
     let p = Project::new();
-    p.file(".stroka/index/symbols-v1.jsonl", "broken");
-    let java = "// 😀\r\ninterface Shape { int N = 1; int area(); default int sides(){return 4;} class Inner { int extra() {return 1;} } }\nclass Rect implements Shape { public int area(){return 2;} }";
+    for key in ["java", "go", "js"] {
+        p.file(&format!(".stroka/index/symbols-{key}.jsonl"), "broken");
+    }
+    let java = "// 😀\r\ninterface Shape { int N = 1; int area(); default int sides(){return 4;} class Inner { int extra() {return 1;} static void util() {} private void hidden() {} } }\nclass Rect implements Shape { public int area(){return 2;} }";
     let go = "package demo\ntype Shape interface { Area() int; Sides() int }\ntype Rect struct{}\nfunc(Rect) Area() int { return 1 }";
     for (path, text, names) in [
         ("Shape.java", java, vec!["Shape", "area", "sides"]),
@@ -448,4 +568,76 @@ fn java_interface_overrides_and_inheritance_across_packages() {
             }
         }
     }
+}
+
+#[test]
+fn related_snapshots_resolve_references_and_respect_newer_buffers() {
+    let p = Project::new();
+    for (path, src) in [
+        (
+            "catalog.sql",
+            r#"CREATE TABLE "Items" (id int); CREATE TABLE Things(id int);"#,
+        ),
+        ("ui.ts", "export interface View { render(): void }"),
+        (
+            "component.tsx",
+            "export class Box implements View { render() { return <section/>; } }",
+        ),
+        ("site.css", ".card { color: red }"),
+        ("card.py", "class Box: pass"),
+        ("api.h", "int invoke(void);"),
+        ("service.rs", "pub trait Service { fn run(&self); }"),
+        ("impl.rs", "impl Service for Local { fn run(&self) {} }"),
+        ("types.rs", "pub struct Local;"),
+    ] {
+        p.file(path, src)
+    }
+    let status = p.index().pop().unwrap();
+    assert_eq!(status["parsed"], 9);
+    for (path, src, marker, expected) in [
+        ("app.jsx", "const v=<Box/>", "Box", "component.tsx"),
+        (
+            "main.htm",
+            "<div class='small card'></div>",
+            "card",
+            "site.css",
+        ),
+        ("app.c", "int main(){return invoke();}", "invoke", "api.h"),
+        ("list.sql", "select * from THINGS", "THINGS", "catalog.sql"),
+        (
+            "list.sql",
+            r#"select * from "Items""#,
+            "Items",
+            "catalog.sql",
+        ),
+    ] {
+        let reply = p.query(request("definition", path, src, marker));
+        assert_eq!(reply["items"][0]["path"], expected, "{path} {marker}");
+    }
+    for (path, src, marker, expected) in [
+        (
+            "ui.ts",
+            "export interface View { render(): void }",
+            "render",
+            "component.tsx",
+        ),
+        (
+            "service.rs",
+            "pub trait Service { fn run(&self); }",
+            "Service",
+            "types.rs",
+        ),
+        (
+            "service.rs",
+            "pub trait Service { fn run(&self); }",
+            "run",
+            "impl.rs",
+        ),
+    ] {
+        let reply = p.query(request("implementation", path, src, marker));
+        assert_eq!(reply["items"][0]["path"], expected, "{path} {marker}");
+    }
+    let mut req = request("definition", "app.jsx", "const v=<Box/>", "Box");
+    req["overlays"] = json!([{"path":"component.tsx","text":"class Renamed {}"}]);
+    assert_eq!(p.query(req)["items"], json!([]));
 }

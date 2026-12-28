@@ -21,7 +21,8 @@ COPY --from=rust-toolchain /usr/local/cargo /usr/local/cargo
 COPY --from=rust-toolchain /usr/local/rustup /usr/local/rustup
 ENV CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup PATH="/usr/local/cargo/bin:${PATH}"
 COPY lang-index ./lang-index
-RUN cargo build --manifest-path lang-index/Cargo.toml --release --locked
+RUN cargo build --manifest-path lang-index/Cargo.toml --release --locked \
+    && umask 077 && gzip -n -6 -c lang-index/target/release/stroka-index > worker.bin
 
 FROM builder AS application
 COPY go.mod go.sum ./
@@ -44,7 +45,7 @@ RUN cd frontend && npm test
 COPY main.go ./
 COPY build/appicon.png ./build/appicon.png
 COPY internal ./internal
-COPY --from=index-builder /src/lang-index/target/release/stroka-index internal/infrastructure/indexbin/worker.bin
+COPY --from=index-builder /src/worker.bin internal/infrastructure/indexbin/worker.bin
 RUN go test ./... && go test -race ./internal/... \
     && go test -tags lang_index ./internal/infrastructure/indexbin \
     && go build -tags desktop,production,webkit2_41,lang_index -o /out/stroka .

@@ -8182,6 +8182,72 @@ test('навигация по коду — Ctrl или Cmd до и после н
  }finally{window.close();}
 });
 
+test('навигация по коду — Ctrl над SQL, HTML и CSS без изменения разметки или выделения',async()=>{
+ const documents=[
+  {path:'/ws/data.sql',text:"SELECT * FROM clients WHERE name='clients'; -- clients"},
+  {path:'/ws/page.htm',text:'<div class="card title-row" title="another">hello</div>'},
+  {path:'/ws/site.css',text:'.title-row { color: red; }'},
+ ];
+ const {window,editor,doc,selected}=await navigationTest({},documents);
+ try{
+  const pane=editor.closest('.editor-pane');
+  const code=doc.querySelector('#highlight-content');
+  let node,at;
+  doc.elementFromPoint=()=>pane.classList.contains('code-hover-probe')?node.parentElement:editor;
+  doc.caretPositionFromPoint=()=>({offsetNode:node,offset:at});
+  const measured=[];
+  window.Range.prototype.getClientRects=function(){
+   measured.push(this.toString());
+   return [{left:10,right:61,width:51,top:2,bottom:15}];
+  };
+  function move(text,x=20){
+   const walker=doc.createTreeWalker(code,window.NodeFilter.SHOW_TEXT);
+   while((node=walker.nextNode()))if(node.data.includes(text))break;
+   assert.ok(node,text);
+   at=node.data.indexOf(text)+2;
+   editor.dispatchEvent(new window.MouseEvent('pointermove',{bubbles:true,ctrlKey:true,clientX:x,clientY:8}));
+   return pane.classList.contains('code-hover-word');
+  }
+  editor.setSelectionRange(0,6);
+  const before=code.innerHTML;
+  assert.ok(move('clients'));
+  assert.equal(measured.at(-1),'clients');
+  assert.equal(code.innerHTML,before);assert.equal(selected(),'SELECT');
+  assert.ok(!move('clients',100));
+  assert.ok(!move('SELECT'));assert.ok(!move("'clients'"));assert.ok(!move('-- clients'));
+  doc.querySelectorAll('#tabs [role=tab]')[1].click();await tick();
+  doc.caretPositionFromPoint=undefined;
+  doc.caretRangeFromPoint=()=>({startContainer:node,startOffset:at});
+  assert.ok(move('title-row'));assert.equal(measured.at(-1),'title-row');
+  assert.ok(!move('another'));assert.ok(!move('hello'));
+  doc.querySelectorAll('#tabs [role=tab]')[2].click();await tick();
+  move('title-row');assert.equal(code.querySelector('.code-hover-link').textContent,'title-row');
+ }finally{window.close();}
+});
+
+test('навигация по коду — F12 в TSX видит черновик JSX, общий поиск также видит Python',async()=>{
+ const documents=[
+  {path:'/ws/main.tsx',text:'const node = <Entry />;'},
+  {path:'/ws/ui.jsx',text:'// UI'},{path:'/ws/module.pyi',text:'# module'},
+ ];
+ const calls=[];
+ const {window,editor,doc,key,dialog,type}=await navigationTest({
+  CodeNavigate:async(root,r)=>{calls.push(r);return {items:[]};},
+ },documents);
+ try{
+  for(const [i,text] of [[1,'function Entry() {}'],[2,'class Entry: ...'],[0,null]]){
+   doc.querySelectorAll('#tabs [role=tab]')[i].click();await tick();
+   if(text)type(editor,text);
+  }
+  assert.equal(key('F12'),false);await tick();
+  assert.equal(calls[0].path,'main.tsx');assert.equal(calls[0].kind,'definition');
+  assert.deepEqual(Array.from(calls[0].overlays,x=>x.path),['ui.jsx']);
+  window.nativeCommand('codeSymbols');await tick();
+  assert.ok(dialog.open);assert.equal(calls[1].kind,'search');
+  assert.deepEqual(Array.from(calls[1].overlays,x=>x.path),['ui.jsx','module.pyi']);
+ }finally{window.close();}
+});
+
 test('навигация по коду — структура текущей ревизии, фильтр, клавиатура и возврат в пределах файла',async()=>{
  const requests=[];
  const source='// тест 😀\nclass Test {\n void first() {}\n void second() {}\n}';
@@ -8498,6 +8564,32 @@ test('единые настройки — два лимита, ошибка за
   q('.prefs-restart').click();await tick();
   q('[data-answer=discard]').click();await tick();await tick();
   assert.deepEqual(events,[[384,128],'remember','/ws']);
+ }finally{window.close();}
+});
+
+test('стрелки интерфейса — Rust trait, Swift protocol и C++ virtual, без запроса для обычного класса',async()=>{
+ const documents=[
+  {path:'/ws/store.rs',text:'pub trait Store {}'},{path:'/ws/store.swift',text:'protocol Store {}'},
+  {path:'/ws/store.h',text:'struct Store { virtual void save() = 0; };'},{path:'/ws/store.cs',text:'class Store {}'},
+ ];
+ const requests=[];
+ const {window,doc}=await navigationTest({
+  CodeNavigate:async(root,r)=>{
+   requests.push(r);
+   const start=r.text.indexOf('Store');
+   return {items:[{name:'Store',kind:'interface',start,end:start+5,line:1,path:r.path}]};
+  },
+ },documents);
+ try{
+  for(const [i,{path}] of documents.entries()){
+   if(i)doc.querySelectorAll('#tabs [role=tab]')[i].click();
+   await new Promise(resolve=>setTimeout(resolve,150));
+   const button=doc.querySelector('#line-number-content .implementation-link');
+   if(i===3){assert.equal(button,null);break;}
+   assert.equal(requests[i].kind,'interfaces');assert.equal(requests[i].path,path.slice(4));
+   assert.match(button.dataset.hint,/Store/);
+  }
+  assert.equal(requests.length,3);
  }finally{window.close();}
 });
 
