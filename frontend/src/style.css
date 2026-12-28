@@ -538,12 +538,12 @@ dialog.mermaid-dialog{width:90vw;max-width:1440px;height:86vh;padding:12px;overf
 #disk-warning:not([hidden]){flex:none;color:var(--text);background:color-mix(in srgb,#ed962b 30%,transparent);border-radius:5px;padding:2px 8px;cursor:pointer}
 
 /* Системные отступы кнопок сдвигают SVG за центр рамки. */
-.modes button,#autosave{padding:0}
+.modes button,:is(#autosave,#code-analysis){padding:0}
 .autosave-tools{display:flex;padding-inline:9px;margin-right:8px;border-inline:1px solid var(--border)}
-#autosave{display:grid;place-items:center;width:30px;height:27px;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--text);color:light-dark(var(--text),#fff)}
-#autosave svg{width:20px;height:20px}
-#autosave:hover{background:var(--hover)}
-#autosave[aria-pressed=true]{border-color:var(--accent);background:var(--active)}
+:is(#autosave,#code-analysis){display:grid;place-items:center;width:30px;height:27px;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--text);color:light-dark(var(--text),#fff)}
+:is(#autosave,#code-analysis) svg{width:20px;height:20px}
+:is(#autosave,#code-analysis):hover{background:var(--hover)}
+:is(#autosave,#code-analysis)[aria-pressed=true]{border-color:var(--accent);background:var(--active)}
 nav .menu [data-command][aria-pressed]{position:relative;padding-right:32px}
 nav .menu [aria-pressed] kbd:empty{display:none}
 nav .menu [data-command][aria-pressed=true]::after,.workspace-context [aria-checked=true]::after{content:"✓";color:var(--accent);font-weight:600}

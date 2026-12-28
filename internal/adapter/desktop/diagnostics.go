@@ -1,11 +1,34 @@
 package desktop
 
 import (
+	"errors"
 	"os"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"stroka/internal/usecase"
 	"stroka/internal/usecase/diagnostics"
 )
+
+func (a *App) ConfigureMemoryBudget(budget *usecase.MemoryBudget) {
+	a.memory = budget
+}
+
+func (c *Commands) ConfigureMemory(strokaMiB, indexMiB int) error {
+	if c.app.memory == nil {
+		return errors.New(c.app.t("Не удалось сохранить лимиты памяти."))
+	}
+	if err := c.app.memory.Configure(strokaMiB, indexMiB); err != nil {
+		return errors.New(c.app.t(err.Error()))
+	}
+	return nil
+}
+
+func (c *Commands) MemoryLimits() usecase.MemorySettings {
+	if c.app.memory == nil {
+		return usecase.MemorySettings{}
+	}
+	return c.app.memory.Settings()
+}
 
 func (a *App) ConfigureDiagnostics(source diagnostics.Source) {
 	a.diagnostics = diagnostics.New(os.Getpid(), func(pid int) (map[int]diagnostics.Process, bool) {

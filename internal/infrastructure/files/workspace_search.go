@@ -23,7 +23,7 @@ var errBinary = errors.New("файл не является текстом UTF-8"
 // В отличие от дерева, поиск проходит и по свёрнутым веткам. Метаданные
 // Git не должны попасть под массовую замену даже в подключённой папке.
 func searchExcluded(rel, name string, plain bool) bool {
-	return name == ".git" || clientConfigPath(rel) || (!plain && (rel == "Корзина" || workspaceInternal(name)))
+	return name == ".git" || domain.CodeIndexPath(rel) || clientConfigPath(rel) || (!plain && (rel == "Корзина" || workspaceInternal(name)))
 }
 
 // В профилях подключений могут быть открытые пароли. Не показываем их

@@ -182,6 +182,9 @@ func readPlain(root string, expanded map[string]bool) (domain.Workspace, error) 
 		for _, entry := range entries {
 			name := entry.Name()
 			node := domain.WorkspaceNode{Path: path.Join(rel, name), Name: name, Directory: entry.IsDir()}
+			if domain.CodeIndexPath(node.Path) {
+				continue
+			}
 			switch {
 			case !utf8.ValidString(name) || strings.Contains(name, `\`):
 				node.Blocked, node.Warning = true, "имя недоступно в редакторе"

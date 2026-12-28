@@ -155,7 +155,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
  }
  const sessions=new Map(),requests=new Map();
  let agentLabel;
- const editName=setupAgentName(panel,readPreference,writePreference,(name,label)=>{
+ const agentName=setupAgentName(panel,readPreference,writePreference,(name,label)=>{
   agentLabel=label;
   toggle.setAttribute('aria-label',label);
   panel.setAttribute('aria-label',label);
@@ -985,5 +985,5 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFile,re
   }
  }
  const restoreLayout=panelLayout(panel,readPreference,writePreference,dismiss);
- return {sync,editName,tabDrop:transfer.tabDrop,clearDrop:transfer.clear};
+ return {sync,agentName,editName:agentName.editName,tabDrop:transfer.tabDrop,clearDrop:transfer.clear};
 }

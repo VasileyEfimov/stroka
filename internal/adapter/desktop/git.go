@@ -22,7 +22,12 @@ func (c *Commands) GitObserve(workspace string, dirs []string) []domain.ProjectS
 		return nil
 	}
 	return c.app.projects.Set(workspace, dirs, func(e domain.ProjectEvent) {
-		runtime.EventsEmit(c.app.ctx, "project-changed", e)
+		if c.app.codeIndex != nil {
+			c.app.codeIndex.Changed(e)
+		}
+		if c.app.ctx != nil {
+			runtime.EventsEmit(c.app.ctx, "project-changed", e)
+		}
 	})
 }
 

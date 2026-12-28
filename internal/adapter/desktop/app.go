@@ -10,6 +10,7 @@ import (
 	"stroka/internal/domain"
 	"stroka/internal/usecase"
 	"stroka/internal/usecase/agents"
+	"stroka/internal/usecase/codeindex"
 	"stroka/internal/usecase/diagnostics"
 	"stroka/internal/usecase/voice"
 	"sync"
@@ -32,9 +33,11 @@ type App struct {
 	openSystemFile     func(string) error
 	sheetButtons       func(bool, func(string), func(string, float64, uint)) bool
 	diagnostics        *diagnostics.Monitor
+	memory             *usecase.MemoryBudget
 	initialWorkspace   string
 	openWindow         func(string) error
 	projects           ProjectObserver
+	codeIndex          *codeindex.Manager
 	git                *usecase.Git
 	windowTransparency func(int) error
 	windowBlur         func(int) error
@@ -120,6 +123,7 @@ func (a *App) saveTyped(path, text string, saveAs bool, occupied []string, forma
 	if err := a.documents.Save(doc); err != nil {
 		return nil, err
 	}
+	a.codeSaved(doc.Path)
 	return &doc, nil
 }
 
@@ -148,10 +152,13 @@ func (a *App) menu(gitEnabled bool) *menu.Menu {
 		items [][2]string
 	}{
 		{"file", "Файл", [][2]string{{"Новый", "new"}, {"Создать файл…", "createFile"}, {"Новая майнд-карта", "newMindmap"}, {"Открыть…", "open"}, {"Открыть как текст…", "openText"}, {"Открыть папку…", "openFolder"}, {"Сохранить", "save"}, {"Сохранить как…", "saveAs"}, {"Закрыть вкладку", "closeTab"}, {"Выход", "close"}}},
-		{"edit", "Правка", [][2]string{{"Отменить", "undo"}, {"Повторить", "redo"}, {"Вырезать", "cut"}, {"Копировать", "copy"}, {"Вставить", "paste"}, {"Выделить всё", "selectAll"}, {"Найти…", "find"}, {"Заменить…", "replace"}, {"Найти в пространстве…", "workspaceFind"}, {"Заменить в пространстве…", "workspaceReplace"}}},
+		{"edit", "Правка", [][2]string{{"Отменить", "undo"}, {"Повторить", "redo"}, {"Вырезать", "cut"}, {"Копировать", "copy"}, {"Вставить", "paste"}, {"Выделить всё", "selectAll"}, {"Найти…", "find"}, {"Заменить…", "replace"}, {"Найти в пространстве…", "workspaceFind"}, {"Заменить в пространстве…", "workspaceReplace"},
+			{"Структура файла", "codeOutline"}, {"Символы пространства", "codeSymbols"},
+			{"Перейти к объявлению", "codeDefinition"}, {"Найти реализации", "codeImplementation"},
+			{"Назад по коду", "codeBack"}, {"Вперёд по коду", "codeForward"}}},
 		{"view", "Вид", [][2]string{{"Эффекты окна…", "appearance"}, {"Параметры диаграммы…", "diagramSettings"}, {"Редактирование", "edit"}, {"Разделённый экран", "split"}, {"Просмотр", "preview"}, {"Показать/скрыть миникарту редактора", "toggleMinimap"}, {"Показать/скрыть миникарту пространства", "toggleWorkspaceMinimap"}, {"Показать/скрыть навигацию", "toggleNavigation"}, {"Показать/скрыть календарь", "toggleCalendar"}, {"Показать/скрыть диагностику", "toggleDiagnostics"}, {"Показать/скрыть шпаргалки", "toggleSheets"}}},
 		{"git", "Git", [][2]string{{"Ветки и теги…", "gitBranches"}, {"Fetch…", "gitFetch"}, {"Log и Console", "gitLog"}, {"Clone…", "gitClone"}, {"Merge…", "gitMerge"}, {"Rollback…", "gitRollback"}, {"Pull…", "gitPull"}, {"Commit…", "gitCommit"}, {"Push…", "gitPush"}}},
-		{"settings", "Настройки", [][2]string{{"Имя агента…", "agentName"}, {"Показать вводный ролик", "showTour"}, {"Системные логи", "systemLog"}, {"Автосохранение каждые 30 секунд", "autosave30"}, {"Автосохранение каждую минуту", "autosave60"}, {"Без автосохранения", "autosaveOff"}, {"Поддержка экранного диктора в терминале", "terminalReader"}}},
+		{"settings", "Настройки", [][2]string{{"Имя агента…", "agentName"}, {"Показать вводный ролик", "showTour"}, {"Анализ кода", "codeAnalysis"}, {"Системные логи", "systemLog"}, {"Автосохранение каждые 30 секунд", "autosave30"}, {"Автосохранение каждую минуту", "autosave60"}, {"Без автосохранения", "autosaveOff"}, {"Поддержка экранного диктора в терминале", "terminalReader"}}},
 		{"help", "Справка", [][2]string{{"Инструкция пользователя", "manual"}, {"Инструкция Git", "gitManual"}, {"Базы данных", "databaseManual"}, {"Kafka", "kafkaManual"}, {"Kubernetes", "kubernetesManual"}, {"Инструкция по агенту", "agentManual"}, {"Архитектура агентов", "agentArchitecture"}, {"О программе", "about"}}},
 	}
 	add := func(sub *menu.Menu, label, command string) *menu.MenuItem {
@@ -159,7 +166,7 @@ func (a *App) menu(gitEnabled bool) *menu.Menu {
 		switch command {
 		case "edit", "split", "preview", "toggleMinimap", "toggleWorkspaceMinimap", "toggleNavigation",
 			"toggleCalendar", "toggleDiagnostics", "toggleSheets", "terminalReader", "systemLog", "gitLog",
-			"autosave30", "autosave60", "autosaveOff":
+			"codeAnalysis", "autosave30", "autosave60", "autosaveOff":
 			return sub.AddCheckbox(label, a.checked[command], nil, click)
 		}
 		return sub.AddText(label, nil, click)
@@ -167,6 +174,7 @@ func (a *App) menu(gitEnabled bool) *menu.Menu {
 	for _, group := range groups {
 		sub := root.AddSubmenu(a.t(group.label))
 		if group.key == "settings" {
+			add(sub, a.t("Все настройки…"), "preferences")
 			a.languageMenu(sub, func(command string) { runtime.EventsEmit(a.ctx, "command", command) })
 			font := sub.AddSubmenu(a.t("Шрифт интерфейса"))
 			mono := a.useOpenMono()
@@ -287,7 +295,13 @@ func (c *Commands) Save(path, text string, saveAs bool, occupied []string) (*dom
 	return c.app.saveTyped(path, text, saveAs, occupied, "md")
 }
 func (c *Commands) Autosave(path, text, before, format string) error {
-	return c.app.documents.Autosave(domain.Document{Path: path, Text: text, Format: format}, before)
+	if err := c.app.documents.Autosave(domain.Document{Path: path, Text: text, Format: format}, before); err != nil {
+		return err
+	}
+	if text != before {
+		c.app.codeSaved(path)
+	}
+	return nil
 }
 func (c *Commands) Quit() { c.app.quit() }
 

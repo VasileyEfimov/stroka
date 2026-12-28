@@ -15,3 +15,6 @@ build/windows/wails.exe.manifest
 build/windows/installer/wails_tools.nsh
 build/windows/installer/tmp/
 Stroka-res.syso
+
+# Временный ресурс сборки с индексатором Rust.
+/internal/infrastructure/indexbin/worker.bin

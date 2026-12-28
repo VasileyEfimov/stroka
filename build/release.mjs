@@ -6,6 +6,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config from '../wails.json' with { type: 'json' };
 import { macPackages } from './darwin/package.mjs';
+import { withLangIndex } from './lang-index.mjs';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const [os, option, ...extra] = process.argv.slice(2);
@@ -31,16 +32,17 @@ copyFileSync('build/macOS.md', join(bin, 'macos/README.md'));
 const stage = mkdtempSync(join(bin, '.release-'));
 const name = windows ? 'stroka.exe' : mac ? 'Stroka.app' : 'stroka';
 const output = join(stage, name);
-const args = ['build', '-m', '-nosyncgomod', '-trimpath'];
+const args = ['build', '-m', '-nosyncgomod', '-trimpath', '-tags', os === 'linux' ? 'webkit2_41,lang_index' : 'lang_index'];
 try {
   if (mac) {
     if (option) args.push('-platform', 'darwin/universal');
   } else {
     args.push('-platform', os + '/amd64', '-o', relative(bin, output));
     if (windows && !option) args.push('-nsis', '-installscope', 'user');
-    if (!windows) args.push('-tags', 'webkit2_41');
   }
-  execFileSync('wails', args, { stdio: 'inherit' });
+  withLangIndex({os, stage, universal: option === '--universal'}, () => {
+    execFileSync('wails', args, { stdio: 'inherit' });
+  });
 
   if (mac) {
     // В install попадают только проверенные архивы одной и той же сборки.

@@ -1,0 +1,4 @@
+.code-hover-pointer :is(.se-document,#editor){cursor:pointer}
+.editor-pane.code-hover-pointer .code-hover-link{color:var(--accent);text-decoration:underline}
+.code-hover-probe #editor{pointer-events:none}
+.code-hover-probe #highlight{pointer-events:auto}

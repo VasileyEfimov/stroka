@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"stroka/internal/adapter/desktop"
 	"stroka/internal/infrastructure/acp"
 	"stroka/internal/infrastructure/dbnative"
@@ -20,6 +21,8 @@ import (
 	"stroka/internal/infrastructure/fileopen"
 	"stroka/internal/infrastructure/files"
 	"stroka/internal/infrastructure/gitcli"
+	"stroka/internal/infrastructure/indexbin"
+	"stroka/internal/infrastructure/indexcli"
 	"stroka/internal/infrastructure/kafkaclient"
 	"stroka/internal/infrastructure/kubeapi"
 	"stroka/internal/infrastructure/locale"
@@ -66,6 +69,7 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == speech.Worker {
 		os.Exit(dictation.RunWorker(os.Stdin, os.Stdout))
 	}
+	budget := usecase.NewMemoryBudget(files.MemoryProfile{Directory: filepath.Join(configDir, "stroka")}, debug.SetMemoryLimit)
 	documents := usecase.NewDocuments(files.Local{})
 	app := desktop.New(documents, usecase.NewSession(documents, &files.Session{Directory: filepath.Join(configDir, "stroka")}), usecase.NewNavigation(files.Local{}), plantuml.Local{})
 	language := files.Language{Directory: filepath.Join(configDir, "stroka")}
@@ -84,9 +88,11 @@ func main() {
 	app.ConfigureAgentBell(windoweffects.AgentBell)
 	app.ConfigureVoice(microphone.Start, dictation.Transcribe)
 	app.ConfigureDiagnostics(processes.Read)
+	app.ConfigureMemoryBudget(budget)
 	app.ConfigurePNGExports(usecase.NewPNGExports(files.Local{}))
 	spaces := usecase.NewWorkspaces(&files.Workspace{Directory: filepath.Join(configDir, "stroka")})
 	app.ConfigureWorkspaces(spaces)
+	app.ConfigureCodeIndex(indexcli.Local{Path: indexbin.Path, MemoryMiB: budget.IndexMiB})
 	app.ConfigureClients(desktop.Clients{
 		Kafka:      kafka.Client{Reader: kafkaclient.Client{}}.Run,
 		Kubernetes: kubernetes.Client{Reader: kubeapi.Client{}}.Run,
@@ -106,6 +112,7 @@ func main() {
 	}
 	app.ConfigureGitMenu(func(enabled bool) bool { return runtime.GOOS == "windows" || windoweffects.SetGitMenuEnabled(enabled) })
 	app.ConfigureMenuChecks(func(labels []string) bool { return runtime.GOOS == "windows" || windoweffects.SetMenuChecks(labels) })
+	defer indexbin.Close()
 	// Сохраняем прежнюю политику GPU при добавлении Linux-иконки.
 	err = wails.Run(&options.App{DragAndDrop: &options.DragAndDrop{EnableFileDrop: true}, Title: "Stroka", BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0}, Windows: &windows.Options{WebviewIsTransparent: true, WindowIsTranslucent: true}, Mac: &mac.Options{WebviewIsTransparent: true, WindowIsTranslucent: true}, WindowStartState: options.Maximised, Width: 1100, Height: 760, MinWidth: 640, MinHeight: 420, AssetServer: &assetserver.Options{Assets: assets}, OnStartup: app.Startup, OnShutdown: app.Shutdown, OnBeforeClose: app.BeforeClose, Bind: []interface{}{app.Commands()}, Menu: nativeMenu, EnableDefaultContextMenu: true, Linux: &linux.Options{Icon: appIcon, WindowIsTranslucent: true, WebviewGpuPolicy: linux.WebviewGpuPolicyNever}})
 	if err != nil {

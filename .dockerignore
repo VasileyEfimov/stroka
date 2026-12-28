@@ -10,3 +10,5 @@ build/bin
 editor/node_modules
 editor/dist
 build/windows/
+lang-index/target
+internal/infrastructure/indexbin/worker.bin

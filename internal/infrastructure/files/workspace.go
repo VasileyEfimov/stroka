@@ -72,6 +72,9 @@ func workspacePath(root, rel string) (string, error) {
 	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", errors.New("путь вне пространства")
 	}
+	if domain.CodeIndexPath(filepath.ToSlash(rel)) {
+		return "", errors.New("служебный путь защищён")
+	}
 	current := root
 	if rel == "." {
 		return current, nil
@@ -290,7 +293,8 @@ func (w *Workspace) refresh(root string, repair bool) (domain.Workspace, error) 
 		nodes := []domain.WorkspaceNode{}
 		for _, entry := range entries {
 			name := entry.Name()
-			if workspaceInternal(name) {
+			path := filepath.Join(rel, name)
+			if workspaceInternal(name) || domain.CodeIndexPath(filepath.ToSlash(path)) {
 				continue
 			}
 			if entry.Type()&os.ModeSymlink != 0 {
@@ -303,7 +307,6 @@ func (w *Workspace) refresh(root string, repair bool) (domain.Workspace, error) 
 			if count > 100000 {
 				return nil, errors.New("пространство содержит более 100000 объектов")
 			}
-			path := filepath.Join(rel, name)
 			if _, e := workspacePath(root, path); e != nil {
 				return nil, e
 			}
@@ -693,7 +696,7 @@ func (w *Workspace) Import(root, source, parent, name string, move bool) (domain
 		return empty, e
 	}
 	target := filepath.Join(parent, name)
-	if !w.isPlain(root) && (target == "Общее" || target == "Корзина") {
+	if protectedEntryTarget(target, w.isPlain(root)) {
 		return empty, errors.New("служебный каталог защищён")
 	}
 	dir, e := openWorkspaceRoot(root)

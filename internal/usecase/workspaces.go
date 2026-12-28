@@ -37,6 +37,7 @@ type Workspaces struct {
 	root       string
 	plain      bool
 	stopSearch context.CancelFunc
+	onSelect   func(string)
 }
 
 func NewWorkspaces(store WorkspaceStore) *Workspaces { return &Workspaces{store: store} }
@@ -127,14 +128,22 @@ func (w *Workspaces) Import(source, parent, name string, move bool) (domain.Work
 	return w.store.Import(w.root, source, parent, name, move)
 }
 
-// Только получение снимка требует блокировки. Длинный обход не должен
-// задерживать смену пространства или обновление дерева.
+// OnSelect устанавливается при сборке приложения до открытия первого
+// пространства. Подписчик получает корень в порядке успешных Open/Attach.
+func (w *Workspaces) OnSelect(f func(string)) { w.onSelect = f }
+
 func (w *Workspaces) selectRoot(state domain.Workspace) {
 	if w.stopSearch != nil {
 		w.stopSearch()
 	}
 	w.root, w.plain = state.Root, state.Plain
+	if w.onSelect != nil {
+		w.onSelect(state.Root)
+	}
 }
+
+// Только получение снимка требует блокировки. Длинный обход не должен
+// задерживать смену пространства или обновление дерева.
 func (w *Workspaces) Search(root, phrase string, tabs map[string]int, found func(domain.WorkspaceMatch)) (domain.WorkspaceSearchResult, error) {
 	w.mu.Lock()
 	if root == "" || root != w.root || phrase == "" || strings.ContainsRune(phrase, 0) {

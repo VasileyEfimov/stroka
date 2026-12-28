@@ -8116,3 +8116,477 @@ test('при ограничении движения ролик ждёт зап�
   assert.equal(doc.querySelector('#startup-tour'),null);
  }finally{dom.window.close();}
 });
+
+async function navigationTest(commands={},documents=[{path:'/ws/main.go',text:'package p\nfunc call() { ping() }'}],enabled=true){
+ const listeners=[];
+ const app=setup({
+  WorkspaceLast:async()=>'/ws',WorkspaceOpen:async root=>({root,plain:true,nodes:[]}),
+  RestoreWorkspaceSession:async()=>({documents,activePath:documents[0].path}),
+  CodeAnalysis:async()=>{},CodeIndexStatus:async root=>({root,ready:true,files:2,symbols:3,skipped:0}),
+  ...commands,
+ },enabled?{'stroka.code-analysis:/ws':'true'}:{},window=>{
+  const on=window.runtime.EventsOn;
+  window.runtime.EventsOn=(name,cb)=>{if(name==='code-index-status')listeners.push(cb);else on(name,cb);};
+ });
+ const {window,editor,doc}=app;
+ await tick();await tick();
+ const key=(key,mods={},node=editor)=>node.dispatchEvent(new window.KeyboardEvent('keydown',{key,...mods,bubbles:true,cancelable:true}));
+ const type=(node,value)=>{node.value=value;node.dispatchEvent(new window.Event('input',{bubbles:true}));};
+ return {...app,key,type,listeners,progress:state=>listeners.forEach(cb=>cb(state)),
+  filter:doc.querySelector('#code-filter'),dialog:doc.querySelector('#code-navigation'),
+  selected:()=>editor.value.slice(editor.selectionStart,editor.selectionEnd)};
+}
+
+test('навигация по коду — Ctrl или Cmd до и после наведения, без правки выделения и запроса к индексу',async()=>{
+ const text='package p\nfunc call() { g.client.Dirty() }\n// Dirty\nvar s = "Dirty"';
+ const calls=[];
+ const {window,editor,doc,key,selected}=await navigationTest({
+  CodeNavigate:async(root,r)=>{if(r.kind!=='interfaces')calls.push(r.kind);return {items:[]};},
+ },[{path:'/ws/main.go',text},{path:'/ws/other.go',text:'package p'}]);
+ try{
+  const pane=editor.closest('.editor-pane');
+  const name=doc.querySelectorAll('#highlight-content .tok-propertyName')[1];
+  assert.equal(name.textContent,'Dirty');
+  let target=name;
+  doc.elementFromPoint=()=>pane.classList.contains('code-hover-probe')?target:editor;
+  const move=mods=>editor.dispatchEvent(new window.MouseEvent('pointermove',{bubbles:true,...mods}));
+  const link=()=>doc.querySelector('.code-hover-link')?.textContent;
+  const ctrl={ctrlKey:true};
+  editor.setSelectionRange(0,7);
+  move(ctrl);
+  assert.equal(link(),'Dirty');assert.ok(pane.classList.contains('code-hover-pointer'));
+  assert.ok(!pane.classList.contains('code-hover-probe'));
+  editor.dispatchEvent(new window.KeyboardEvent('keyup',{key:'Control',bubbles:true}));
+  assert.equal(link(),undefined);
+  move();key('Control',ctrl);assert.equal(link(),'Dirty');
+  editor.dispatchEvent(new window.KeyboardEvent('keyup',{key:'Control',ctrlKey:true,bubbles:true}));
+  assert.equal(link(),undefined);
+  for(const kind of ['keyword','comment','string']){
+   target=doc.querySelector('#highlight-content .tok-'+kind);
+   assert.ok(target);move(ctrl);assert.equal(link(),undefined);
+  }
+  target=name;
+  move({metaKey:true});assert.equal(link(),undefined);
+  Object.defineProperty(window.navigator,'platform',{value:'MacIntel'});
+  move({metaKey:true});assert.equal(link(),'Dirty');
+  editor.dispatchEvent(new window.Event('scroll'));assert.equal(link(),undefined);
+  move(ctrl);window.dispatchEvent(new window.Event('blur'));assert.equal(link(),undefined);
+  move(ctrl);pane.dispatchEvent(new window.Event('pointerleave'));assert.equal(link(),undefined);
+  assert.equal(selected(),'package');assert.equal(editor.value,text);assert.deepEqual(calls,[]);
+  move(ctrl);assert.equal(link(),'Dirty');
+  doc.querySelectorAll('#tabs [role=tab]')[1].click();await tick();
+  assert.ok(!pane.classList.contains('code-hover-pointer'));
+  doc.querySelector('#code-analysis').click();
+  target=doc.querySelector('#highlight-content .tok-variableName');
+  move(ctrl);assert.equal(link(),undefined);assert.deepEqual(calls,[]);
+ }finally{window.close();}
+});
+
+test('навигация по коду — структура текущей ревизии, фильтр, клавиатура и возврат в пределах файла',async()=>{
+ const requests=[];
+ const source='// тест 😀\nclass Test {\n void first() {}\n void second() {}\n}';
+ const {window,doc,editor,dialog,filter,selected,key,type}=await navigationTest({
+  CodeNavigate:async(root,r)=>{
+   requests.push([root,r]);
+   return {items:['first','second'].map((name,i)=>({name,path:r.path,kind:'method',owner:'Test',signature:'<img> '+name+'()',
+    start:r.text.indexOf(name),end:r.text.indexOf(name)+name.length,line:3+i}))};
+  },
+ },[{path:'/ws/src/Test.java',text:'class Test {}'}]);
+ try{
+  type(editor,source);
+  editor.setSelectionRange(3,7);editor.scrollTop=42;editor.scrollLeft=13;
+  assert.equal(key('F12',{ctrlKey:true}),false);await tick();
+  assert.ok(dialog.open);assert.equal(doc.activeElement,filter);
+  assert.equal(requests[0][0],'/ws');
+  const request=requests[0][1];
+  assert.equal(request.kind,'outline');assert.equal(request.path,'src/Test.java');assert.equal(request.text,source);
+  assert.equal(dialog.querySelector('img'),null);
+  assert.match(dialog.textContent,/Test · <img> first\(\)src\/Test.java:3/);
+  type(filter,'Seco');assert.equal(dialog.querySelectorAll('[role=option]').length,1);
+  type(filter,'');key('ArrowDown',{},filter);
+  assert.match(dialog.querySelector('[aria-selected=true]').textContent,/second/);
+  key('Enter',{},filter);await tick();
+  assert.ok(!dialog.open);assert.equal(selected(),'second');
+  assert.equal(doc.activeElement,editor);
+  assert.equal(key('ArrowLeft',{altKey:true}),false);
+  assert.equal(selected(),'тест');assert.equal(editor.scrollTop,42);assert.equal(editor.scrollLeft,13);
+  key('ArrowRight',{altKey:true});assert.equal(selected(),'second');
+  assert.equal(requests.length,1);
+  assert.equal(editor.value,source);
+ }finally{window.close();}
+});
+
+test('навигация по коду — Ctrl+клик, LF и UTF-16, переход по открытому черновику, выбор реализации мышью',async()=>{
+ const requests=[],reads=[];
+ const target='// 😀\nexport function ping(){}';
+ const item={path:'lib.mjs',name:'ping',kind:'function',signature:'function ping()',line:2,
+  start:target.indexOf('ping'),end:target.indexOf('ping')+4};
+ const {window,editor,doc,dialog,key,selected,type}=await navigationTest({
+  CodeNavigate:async(root,r)=>{requests.push(r);return {items:r.kind==='implementation'?[item,{...item,path:'copy.cjs'}]:[item]};},
+  WorkspaceOpenFile:async path=>{reads.push(path);return {path:'/ws/'+path,text:target.replace('\n','\r\n')};},
+ },[{path:'/ws/start.js',text:'// вызываем\r\nping()'},{path:'/ws/lib.mjs',text:'// empty'}]);
+ try{
+  doc.querySelectorAll('#tabs [role=tab]')[1].click();await tick();
+  type(editor,target);
+  doc.querySelector('#tabs [role=tab]').click();await tick();
+  editor.setSelectionRange(2,2);
+  const controlClick=type=>editor.dispatchEvent(new window.MouseEvent(type,{bubbles:true,cancelable:true,ctrlKey:true}));
+  controlClick('pointerdown');editor.setSelectionRange(14,14);controlClick('click');await tick();
+  assert.equal(requests[0].kind,'definition');assert.equal(requests[0].offset,14);
+  assert.equal(requests[0].text,'// вызываем\nping()');
+  assert.deepEqual(Array.from(requests[0].overlays,x=>[x.path,x.text]),[['lib.mjs',target]]);
+  assert.equal(selected(),'ping');assert.equal(editor.value,target);assert.equal(reads.length,0);
+  window.nativeCommand('codeBack');await tick();
+  assert.equal(editor.selectionStart,2);
+  assert.equal(key('b',{ctrlKey:true,altKey:true,code:'KeyB'}),false);await tick();
+  assert.ok(dialog.open);assert.equal(requests[1].kind,'implementation');
+  dialog.querySelectorAll('[role=option]')[1].click();await tick();
+  assert.equal(selected(),'ping');assert.deepEqual(reads,['copy.cjs']);
+  assert.equal(doc.querySelectorAll('#tabs [role=tab]').length,3);
+  assert.equal(editor.value,target);
+  key('ArrowRight',{altKey:true});
+  assert.equal(doc.querySelector('#tabs .active [role=tab]').dataset.hint,'/ws/copy.cjs');
+ }finally{window.close();}
+});
+
+test('навигация по коду — новые запросы отменяют старые, отключение анализа закрывает поиск',async()=>{
+ const calls=[],status=[];
+ const {doc,window,dialog,editor,key,filter,type,listeners,progress}=await navigationTest({
+  CodeIndexStatus:async(root,force)=>{status.push(force);return {root,ready:true,files:1,symbols:2,skipped:3};},
+  CodeNavigate:(root,r)=>new Promise(resolve=>calls.push({r,resolve})),
+ });
+ const delay=()=>new Promise(resolve=>setTimeout(resolve,240));
+ try{
+  key('F12',{ctrlKey:true,shiftKey:true});await tick();
+  assert.ok(dialog.open);
+  assert.match(dialog.textContent,/Файлов: 1 · Символов: 2 · Пропущено: 3/);
+  type(filter,'f');type(filter,'fo');type(filter,'foo');await delay();
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].r.kind,'search');assert.equal(calls[1].r.query,'foo');
+  const result=name=>({items:[{path:'x.go',kind:'function',name,signature:name+'()',line:1}]});
+  calls[1].resolve(result('foo'));await tick();
+  calls[0].resolve(result('old'));await tick();
+  assert.match(dialog.textContent,/foo\(\)/);assert.doesNotMatch(dialog.textContent,/old/);
+  doc.querySelector('#code-refresh').click();await tick();
+  assert.ok(status.at(-1));assert.equal(calls.length,2);
+  assert.equal(listeners.length,1);
+  const ready={root:'/ws',running:false,ready:true,files:2,symbols:2,skipped:0,total:1,processed:1};
+  progress({...ready,root:'/other'});
+  progress({...ready,running:true,processed:0});progress({...ready,running:true});
+  assert.equal(calls.length,2);
+  assert.match(dialog.textContent,/Индексируется пространство/);
+  progress(ready);progress(ready);await tick();
+  assert.equal(calls.length,3);assert.equal(calls[2].r.query,'foo');
+  window.localStorage.setItem('stroka.code-analysis:/ws','false');
+  window.dispatchEvent(new window.StorageEvent('storage',{key:'stroka.code-analysis:/ws'}));
+  progress(ready);
+  calls[2].resolve(result('late'));await tick();
+  assert.ok(!dialog.open);assert.equal(dialog.querySelector('[role=option]'),null);
+  assert.equal(key('F12'),true);assert.equal(key('F12',{ctrlKey:true,shiftKey:true}),true);
+  editor.dispatchEvent(new window.MouseEvent('click',{bubbles:true,ctrlKey:true}));
+  window.nativeCommand('codeOutline');await tick();
+  assert.equal(calls.length,3);
+ }finally{window.close();}
+});
+
+test('навигация по коду — готовность первого индекса обновляет открытый список ровно один раз',async()=>{
+ let checks=0,queries=0;
+ const {window,dialog,key,filter,progress}=await navigationTest({
+  CodeIndexStatus:async root=>{checks++;return {root,ready:false};},
+  CodeNavigate:async()=>({items:++queries===1?[]:[{path:'pick.go',kind:'function',name:'pick',line:1}]}),
+ });
+ try{
+  key('F12',{ctrlKey:true,shiftKey:true});await tick();assert.equal(queries,1);
+  const ready={root:'/ws',ready:true,files:1,symbols:1,skipped:0};
+  progress(ready);progress(ready);await tick();
+  assert.equal(queries,2);assert.match(dialog.textContent,/pick.go/);
+  progress({...ready,running:true});key('Escape',{},filter);
+  const previous=checks;
+  progress(ready);await new Promise(resolve=>setTimeout(resolve,1300));
+  assert.equal(checks,previous);assert.equal(queries,2);
+ }finally{window.close();}
+});
+
+test('навигация по коду — отмена и устаревшие координаты не меняют документ',async()=>{
+ const calls=[],reads=[];
+ const {window,doc,editor,key,dialog,filter,type}=await navigationTest({
+  CodeNavigate:(root,r)=>new Promise(resolve=>calls.push(resolve)),
+  WorkspaceOpenFile:path=>new Promise(resolve=>reads.push(resolve)),
+ });
+ const result={items:[{name:'run',path:'more.go',kind:'function',start:5,end:8,line:1}]};
+ try{
+  key('F12');editor.setSelectionRange(1,1);calls.shift()(result);await tick();
+  assert.equal(reads.length,0);
+  key('F12');doc.querySelector('#agents textarea').focus();calls.shift()(result);await tick();
+  assert.equal(reads.length,0);
+  editor.focus();key('F12');calls.shift()({items:[{...result.items[0],path:'../private.go'}]});await tick();
+  assert.equal(reads.length,0);
+  key('F12');calls.shift()(result);await tick();
+  type(editor,'changed');reads.shift()({path:'/ws/more.go',text:'func run()'});await tick();
+  assert.equal(editor.value,'changed');
+  key('F12');calls.shift()(result);await tick();
+  reads.shift()({path:'/ws/more.go',text:'func other()'});await tick();
+  assert.match(doc.querySelector('#status').textContent,/Файл изменился/);
+  key('F12',{ctrlKey:true});key('Escape',{},filter);
+  calls.shift()(result);await tick();assert.ok(!dialog.open);
+  assert.equal(doc.querySelectorAll('#tabs [role=tab]').length,1);
+  assert.equal(key('F12',{isComposing:true}),true);
+  assert.equal(key('F12',{},doc.querySelector('#agents textarea')),true);
+  assert.equal(calls.length,0);
+ }finally{window.close();}
+});
+
+test('навигация по коду — история в пределах пространства, пропуск ответа от предыдущего корня',async()=>{
+ const pending=[];
+ const {window,doc,editor,key,selected}=await navigationTest({
+  WorkspaceEntries:async()=>['/ws','/other'].map(root=>({root,plain:true})),
+  RestoreWorkspaceSession:async root=>({documents:[{path:root+'/main.go',text:'func run() {} // '+root}]}),
+  CodeNavigate:()=>new Promise(resolve=>pending.push(resolve)),
+ });
+ async function open(root){
+  doc.querySelector('#workspace-switch').click();
+  const options=doc.querySelectorAll('#workspace-switch-list [role=option]');
+  Array.from(options).find(node=>node.querySelector('small').textContent===root).click();
+  await tick();await tick();
+  assert.ok(editor.value.endsWith(root));
+ }
+ const result={items:[{name:'run',path:'main.go',kind:'function',start:5,end:8,line:1}]};
+ try{
+  window.localStorage.setItem('stroka.code-analysis:/other','true');
+  editor.setSelectionRange(2,2);
+  key('F12');pending.shift()(result);await tick();
+  assert.equal(selected(),'run');
+  key('F12');await open('/other');
+  editor.setSelectionRange(1,1);
+  pending.shift()(result);await tick();
+  assert.equal(selected(),'');
+  assert.equal(key('ArrowLeft',{altKey:true}),false);
+  assert.equal(editor.selectionStart,1);
+  assert.match(doc.querySelector('#status').textContent,/Нет переходов/);
+  await open('/ws');
+  key('ArrowLeft',{altKey:true});
+  assert.equal(editor.selectionStart,2);assert.equal(editor.selectionEnd,2);
+ }finally{window.close();}
+});
+
+test('навигация по коду — структура ищет за пределами первой страницы и не передаёт другие вкладки',async()=>{
+ const pending=[];
+ const {window,doc,editor,dialog,filter,key,type,selected}=await navigationTest({
+  CodeNavigate:(root,r)=>new Promise(resolve=>pending.push({r,resolve})),
+ },[{path:'/ws/file.go',text:'func run() {}'},{path:'/ws/other.go',text:'package p'}]);
+ try{
+  doc.querySelectorAll('#tabs [role=tab]')[1].click();await tick();
+  type(editor,'package p\nfunc changed() {}');
+  doc.querySelector('#tabs [role=tab]').click();await tick();
+  key('F12',{ctrlKey:true});
+  assert.equal(pending[0].r.overlays.length,0);
+  type(filter,'run');
+  pending[0].resolve({truncated:true,items:[{name:'first',path:'file.go',line:1}]});
+  await new Promise(resolve=>setTimeout(resolve,240));
+  assert.equal(pending[1].r.kind,'outline');assert.equal(pending[1].r.query,'run');
+  pending[1].resolve({items:[{name:'run',path:'file.go',line:1,start:5,end:8}]});await tick();
+  assert.match(dialog.textContent,/run/);
+  key('Enter',{},filter);
+  assert.equal(selected(),'run');
+ }finally{window.close();}
+});
+
+test('анализ кода выключен по умолчанию, ход работы относится только к текущему корню',async()=>{
+ const calls=[];let render,resolve;
+ const {window,doc,click}=setup({
+  WorkspaceLast:async()=>'/ws',WorkspaceOpen:async root=>({root,plain:true,nodes:[]}),
+  RestoreWorkspaceSession:async()=>({documents:[]}),
+  CodeAnalysis:async(...args)=>calls.push(args),CodeIndexStatus:()=>new Promise(r=>resolve=r),
+ },{},window=>{
+  const on=window.runtime.EventsOn;
+  window.runtime.EventsOn=(name,cb)=>{if(name==='code-index-status')render=cb;else on(name,cb);};
+ });
+ try{
+  await tick();await tick();
+  const button=doc.querySelector('#code-analysis'),progress=doc.querySelector('#code-progress');
+  assert.equal(button.nextElementSibling.id,'autosave');
+  assert.ok(progress.nextElementSibling.classList.contains('text-zoom-tools'));
+  assert.equal(button.getAttribute('aria-pressed'),'false');
+  assert.ok(progress.hidden);assert.deepEqual(calls,[['/ws',false]]);
+  click('codeAnalysis');await tick();
+  assert.equal(window.localStorage.getItem('stroka.code-analysis:/ws'),'true');
+  assert.equal(button.getAttribute('aria-pressed'),'true');
+  render({root:'/ws',running:true,total:90,processed:21});
+  resolve({root:'/ws',ready:false});await tick();
+  assert.ok(!progress.hidden);assert.match(progress.textContent,/21\/90/);
+  render({root:'/other',running:false});assert.ok(!progress.hidden);
+  render({root:'/ws',running:false,error:'Тест'});assert.ok(progress.hidden);
+  assert.match(button.dataset.hint,/Тест/);
+  button.click();await tick();
+  render({root:'/ws',running:true});assert.ok(progress.hidden);
+  assert.deepEqual(calls,[['/ws',false],['/ws',true],['/ws',false]]);
+  assert.equal(window.localStorage.getItem('stroka.code-analysis:/ws'),'false');
+ }finally{window.close();}
+});
+
+test('единые настройки — разделы, поиск, черновики, отмена и применение',async()=>{
+ const {window,doc,key,type}=await navigationTest({},undefined,false);
+ const q=selector=>doc.querySelector(selector);
+ try{
+  assert.equal(key('s',{code:'KeyS',ctrlKey:true,altKey:true}),false);await tick();
+  assert.ok(q('#preferences').open);
+  type(q('#prefs-search'),'лимит');
+  assert.equal(q('#preferences [aria-selected=true]').id,'prefs-tab-memory');
+  type(q('#prefs-search'),'нет такого параметра');
+  assert.equal(q('.prefs-empty').hidden,false);
+  type(q('#prefs-search'),'');
+  key('ArrowDown',{},q('#prefs-tab-ui'));
+  assert.ok(!q('#prefs-editor').hidden);
+  type(q('#prefs-autosave'),'autosave60');
+  q('.prefs-cancel').click();
+  assert.equal(window.localStorage.getItem('stroka.autosave'),null);
+  await window.nativeCommand('preferences');
+  type(q('#prefs-font'),'uiFont:system');
+  type(q('#prefs-name'),'Пьер');
+  type(q('#prefs-autosave'),'autosave60');
+  q('#prefs-codeAnalysis').click();
+  q('.prefs-apply').click();await tick();
+  assert.ok(q('#preferences').open);assert.ok(q('.prefs-apply').disabled);
+  assert.equal(q('.agent-brand').textContent,'Пьер');
+  assert.equal(doc.documentElement.dataset.uiFont,'system');
+  assert.equal(window.localStorage.getItem('stroka.autosave-seconds'),'60');
+  assert.equal(window.localStorage.getItem('stroka.code-analysis:/ws'),'true');
+  q('#prefs-agent button').click();
+  q('.prefs-ok').click();await tick();
+  assert.equal(q('#preferences'),null);
+  assert.equal(window.localStorage.getItem('stroka.agent-name'),null);
+ }finally{window.close();}
+});
+
+test('единые настройки — два лимита, ошибка записи, отмена перезапуска с правками и повторный запуск',async()=>{
+ let failed=true;
+ const events=[],limits={strokaMiB:512,indexMiB:256,initialStrokaMiB:512,initialIndexMiB:256};
+ const {window,doc,editor,type}=await navigationTest({
+  MemoryLimits:async()=>({...limits}),
+  ConfigureMemory:async(strokaMiB,indexMiB)=>{
+   if(failed)throw Error('ошибка профиля');
+   Object.assign(limits,{strokaMiB,indexMiB});
+   events.push([strokaMiB,indexMiB]);
+  },
+  Restart:async root=>events.push(root),
+  RememberWorkspaceSession:async()=>events.push('remember'),
+  Quit:async()=>events.push('quit'),
+ });
+ const q=selector=>doc.querySelector(selector);
+ try{
+  type(editor,'несохранённая правка');events.length=0;
+  await window.nativeCommand('preferences');
+  const restart=q('.prefs-restart');
+  assert.ok(restart.hidden);
+  q('#prefs-tab-memory').click();
+  type(q('#prefs-indexMiB'),'4');
+  restart.click();await tick();
+  assert.equal(events.length,0);assert.ok(q('#preferences').open);
+  type(q('#prefs-indexMiB'),'128');type(q('#prefs-strokaMiB'),'384');
+  assert.ok(!restart.hidden);restart.click();await tick();
+  assert.match(q('.prefs-actions span').textContent,/ошибка профиля/);
+  assert.ok(q('#preferences').open);assert.equal(events.length,0);failed=false;
+  q('.prefs-apply').click();await tick();
+  assert.deepEqual(events,[[384,128]]);assert.ok(!restart.hidden);
+  restart.click();await tick();assert.ok(q('#confirm').open);
+  q('[data-answer=cancel]').click();await tick();
+  assert.equal(editor.value,'несохранённая правка');assert.equal(events.length,1);
+  await window.nativeCommand('preferences');
+  assert.ok(!q('.prefs-restart').hidden);
+  q('#prefs-memory button').click();assert.ok(q('.prefs-restart').hidden);
+  type(q('#prefs-indexMiB'),'128');type(q('#prefs-strokaMiB'),'384');
+  q('.prefs-restart').click();await tick();
+  q('[data-answer=discard]').click();await tick();await tick();
+  assert.deepEqual(events,[[384,128],'remember','/ws']);
+ }finally{window.close();}
+});
+
+test('стрелки интерфейса — один переход, несколько реализаций, выбор и возврат',async()=>{
+ const contract='package data;\ninterface Store {\n  void save();\n}';
+ const path='Store.java';
+ const offer=(kind,name,text,line,file=path,owner='')=>{
+  const start=text.indexOf(name);
+  return {kind,name,line,start,end:start+name.length,path:file,owner,signature:name};
+ };
+ const declarations=[offer('interface','Store',contract,2),offer('method','save',contract,3,path,'Store')];
+ const files={};
+ for(const cls of ['Local','Remote'])files[cls+'.java']='class '+cls+' implements Store {\n public void save() {}\n}';
+ const requests=[];
+ const {window,doc,editor,key,dialog}=await navigationTest({
+  CodeNavigate:async(root,r)=>{
+   requests.push(r);
+   if(r.kind==='interfaces')return {items:declarations};
+   if(r.offset===declarations[0].start)return {items:[offer('class','Local',files['Local.java'],1,'Local.java')]};
+   return {items:['Local','Remote'].map(cls=>offer('method','save',files[cls+'.java'],2,cls+'.java',cls))};
+  },
+  WorkspaceOpenFile:async file=>({path:'/ws/'+file,text:files[file]}),
+ },[{path:'/ws/'+path,text:contract}]);
+ const link=line=>doc.querySelector('#line-number-content [data-line="'+line+'"] .implementation-link');
+ try{
+  await new Promise(resolve=>setTimeout(resolve,150));
+  assert.equal(requests.length,1);assert.equal(requests[0].kind,'interfaces');
+  assert.equal(requests[0].path,path);assert.equal(requests[0].text,contract);
+  assert.equal(requests[0].overlays.length,0);
+  assert.ok(!link(1));assert.ok(!link(4));
+  assert.match(link(2).dataset.hint,/Store/);
+  assert.match(link(3).dataset.hint,/Store.save/);
+  editor.setSelectionRange(1,1);
+  link(3).querySelector('path').dispatchEvent(new window.MouseEvent('click',{bubbles:true}));await tick();
+  assert.equal(requests.at(-1).kind,'implementation');
+  assert.equal(requests.at(-1).offset,declarations[1].start);
+  assert.ok(dialog.open);assert.equal(doc.querySelectorAll('#code-results [role=option]').length,2);
+  assert.match(doc.querySelector('#code-heading').textContent,/Store\.save/);
+  assert.match(dialog.textContent,/Local.java:2/);assert.match(dialog.textContent,/Remote.java:2/);
+  const input=doc.querySelector('#code-filter');
+  key('ArrowDown',{},input);key('Enter',{},input);await tick();
+  assert.equal(editor.value,files['Remote.java']);
+  assert.equal(editor.value.slice(editor.selectionStart,editor.selectionEnd),'save');
+  assert.ok(!link(2)&&!link(3));
+  key('ArrowLeft',{altKey:true});await tick();assert.equal(editor.value,contract);
+  assert.equal(editor.selectionStart,1);
+  link(2).click();await tick();
+  assert.equal(requests.at(-1).offset,declarations[0].start);assert.ok(!dialog.open);
+  assert.equal(editor.value,files['Local.java']);
+  assert.equal(editor.value.slice(editor.selectionStart,editor.selectionEnd),'Local');
+  assert.equal(requests.filter(r=>r.kind==='interfaces').length,1);
+ }finally{window.close();}
+});
+
+test('стрелки интерфейса — ввод, устаревшие ответы, одна строка, выключение анализа',async()=>{
+ const text='package demo\ntype Client interface { Ping() error }';
+ const requests=[];
+ const {window,doc,editor,type,click}=await navigationTest({
+  CodeNavigate:(root,r)=>new Promise(resolve=>requests.push({r,resolve})),
+ },[{path:'/ws/types.go',text}]);
+ const symbols=(value,line)=>({items:['Client','Ping'].map((name,i)=>{
+  const start=value.indexOf(name);
+  return {name,kind:i?'method':'interface',path:'types.go',start,end:start+name.length,line};
+ })});
+ const arrows=()=>doc.querySelectorAll('#line-numbers .implementation-link');
+ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ try{
+  await wait(140);
+  assert.equal(requests.length,1);
+  type(editor,'//\n'+text);type(editor,'// 🙂\n'+text);
+  requests[0].resolve(symbols(text,2));await tick();
+  assert.equal(arrows().length,0);
+  await wait(530);
+  assert.equal(requests.length,2);
+  assert.equal(requests[1].r.text,editor.value);
+  requests[1].resolve(symbols(editor.value,3));await tick();
+  assert.equal(arrows().length,1);assert.equal(arrows()[0].parentNode.dataset.line,'3');
+  arrows()[0].click();await tick();
+  const options=doc.querySelectorAll('.workspace-context [role=menuitem]');
+  assert.deepEqual([...options].map(item=>item.textContent),['Client','Ping']);
+  options[1].click();await tick();
+  assert.equal(requests.length,3);assert.equal(requests[2].r.kind,'implementation');
+  assert.equal(requests[2].r.offset,editor.value.indexOf('Ping'));
+  click('codeAnalysis');
+  assert.equal(arrows().length,0);
+  requests[2].resolve({items:[]});await tick();
+  type(editor,text);await wait(550);
+  assert.ok(doc.querySelector('[data-command=codeImplementation]').disabled);
+  assert.equal(requests.length,3);
+  assert.equal(arrows().length,0);
+ }finally{window.close();}
+});

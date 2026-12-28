@@ -1,3 +1,5 @@
+import {openPreferences} from './preferences.js';
+import {analysisButton,analysisProgress,setupCodeAnalysis} from './code-analysis.js';
 import {t,htmlT,tError,locale,language} from './i18n.js';
 import {showStartupTour} from './startup-tour.js';
 import {interfaceFontMenu,setupInterfaceFont} from './interface-font.js';
@@ -25,6 +27,7 @@ import {systemLog,loggedAPI,logError} from './system-log.js';
 import {setupClientPanels} from './client-panels.js';
 import { setupTerminal } from './terminal.js';
 import { setupTextEditor } from './text-editor.js';
+import indexLicenses from './assets/index-licenses.txt?raw';
 import lezerLicense from '@stroka/editor/license?raw';
 import { setupGitGutter } from './git-gutter.js';
 import { setupLineNumbers } from './line-numbers.js';
@@ -40,6 +43,7 @@ import agentArchitectureSource from './agent-architecture.md?raw';
 import userManualSource from './user-manual.md?raw';
 import { setupWorkspace, belongs, joinWorkspace } from './workspace.js';
 import { workspaceSearchMarkup, setupWorkspaceSearch, occurrences, fillSearchInput } from './workspace-search.js';
+import {setupCodeNavigation} from './code-navigation.js';
 import './style.css';
 import './popups.css';
 import './code-highlight.css';
@@ -92,14 +96,17 @@ const manuals = {
 const menuNames={file:t('Файл'),edit:t('Правка'),view:t('Вид'),git:'Git',settings:t('Настройки'),help:t('Справка')};
 const menus = {
  file: [[t('Новый'), 'new', 'Ctrl+N'], [t('Создать файл…'),'createFile',''], [t('Новая майнд-карта'), 'newMindmap', ''], [t('Открыть…'), 'open', 'Ctrl+O'], [t('Открыть как текст…'),'openText',''], [t('Открыть папку…'),'openFolder',''], [t('Сохранить'), 'save', 'Ctrl+S'], [t('Сохранить как…'), 'saveAs', 'Ctrl+Shift+S'], [t('Закрыть вкладку'), 'closeTab', 'Ctrl+W'], [t('Выход'), 'close', '']],
- edit: [[t('Отменить'), 'undo', 'Ctrl+Z'], [t('Повторить'), 'redo', 'Ctrl+Shift+Z'], [t('Вырезать'), 'cut', 'Ctrl+X'], [t('Копировать'), 'copy', 'Ctrl+C'], [t('Вставить'), 'paste', 'Ctrl+V'], [t('Выделить всё'), 'selectAll', 'Ctrl+A'], [t('Найти…'), 'find', 'Ctrl+F'], [t('Заменить…'), 'replace', 'Ctrl+R'], [t('Найти в пространстве…'), 'workspaceFind', 'Ctrl+Shift+F'], [t('Заменить в пространстве…'), 'workspaceReplace', 'Ctrl+Shift+R']],
+ edit: [[t('Отменить'), 'undo', 'Ctrl+Z'], [t('Повторить'), 'redo', 'Ctrl+Shift+Z'], [t('Вырезать'), 'cut', 'Ctrl+X'], [t('Копировать'), 'copy', 'Ctrl+C'], [t('Вставить'), 'paste', 'Ctrl+V'], [t('Выделить всё'), 'selectAll', 'Ctrl+A'], [t('Найти…'), 'find', 'Ctrl+F'], [t('Заменить…'), 'replace', 'Ctrl+R'], [t('Найти в пространстве…'), 'workspaceFind', 'Ctrl+Shift+F'], [t('Заменить в пространстве…'), 'workspaceReplace', 'Ctrl+Shift+R'],
+  [t('Структура файла'),'codeOutline','Ctrl+F12'],[t('Символы пространства'),'codeSymbols','Ctrl+Shift+F12'],
+  [t('Перейти к объявлению'),'codeDefinition','F12'],[t('Найти реализации'),'codeImplementation','Ctrl+Alt+B'],
+  [t('Назад по коду'),'codeBack','Alt+←'],[t('Вперёд по коду'),'codeForward','Alt+→']],
  view: [[t('Эффекты окна…'),'appearance',''],[t('Параметры диаграммы…'),'diagramSettings',''],[t('Редактирование'), 'edit', ''], [t('Разделённый экран'), 'split', ''], [t('Просмотр'), 'preview', ''], [t('Показать/скрыть миникарту редактора'), 'toggleMinimap', ''], [t('Показать/скрыть миникарту пространства'), 'toggleWorkspaceMinimap', ''], [t('Показать/скрыть навигацию'), 'toggleNavigation', ''], [t('Показать/скрыть календарь'), 'toggleCalendar', ''], [t('Показать/скрыть диагностику'), 'toggleDiagnostics', ''], [t('Показать/скрыть шпаргалки'), 'toggleSheets', '']],
  git: gitMenu,
- settings: [[t('Имя агента…'),'agentName',''],[t('Показать вводный ролик'),'showTour',''],[t('Системные логи'),'systemLog',''],[t('Автосохранение каждые 30 секунд'),'autosave30',''],[t('Автосохранение каждую минуту'),'autosave60',''],[t('Без автосохранения'),'autosaveOff',''],[t('Поддержка экранного диктора в терминале'),'terminalReader','']],
+ settings: [[t('Имя агента…'),'agentName',''],[t('Показать вводный ролик'),'showTour',''],[t('Анализ кода'),'codeAnalysis',''],[t('Системные логи'),'systemLog',''],[t('Автосохранение каждые 30 секунд'),'autosave30',''],[t('Автосохранение каждую минуту'),'autosave60',''],[t('Без автосохранения'),'autosaveOff',''],[t('Поддержка экранного диктора в терминале'),'terminalReader','']],
  help: [...Object.entries(manuals).map(([id,{title}])=>[title,id,'']), [t('О программе'), 'about', '']],
 };
 document.querySelector('#app').innerHTML = `
- <header><nav id="main-menu" aria-label="${htmlT('Главное меню')}">${Object.entries(menus).map(([name, items]) => `<details><summary>${menuNames[name]}</summary><div class="menu">${name==='view'?ideZoomMenu:name==='settings'?languageMenu()+interfaceFontMenu:''}${items.map(([label,command,key])=>`<button data-command="${command}"><span>${label}</span><kbd>${key}</kbd></button>`).join('')}${name === 'view' ? `<details class="theme-menu"><summary>${htmlT('Цветовая схема')}</summary><div class="theme-options">${themeButtons}</div></details>` : ''}</div></details>`).join('')}</nav>
+ <header><nav id="main-menu" aria-label="${htmlT('Главное меню')}">${Object.entries(menus).map(([name, items]) => `<details><summary>${menuNames[name]}</summary><div class="menu">${name==='view'?ideZoomMenu:name==='settings'?`<button data-command="preferences"><span>${htmlT('Все настройки…')}</span><kbd>Ctrl+Alt+S</kbd></button>`+languageMenu()+interfaceFontMenu:''}${items.map(([label,command,key])=>`<button data-command="${command}"><span>${label}</span><kbd>${key}</kbd></button>`).join('')}${name === 'view' ? `<details class="theme-menu"><summary>${htmlT('Цветовая схема')}</summary><div class="theme-options">${themeButtons}</div></details>` : ''}</div></details>`).join('')}</nav>
  <div id="markdown-tools" aria-label="${htmlT('Компоненты Markdown')}">${componentGroups.map(([title,items])=>`<details><summary>${title}</summary><div class="menu">${items.map(([kind,label])=>`<button data-component="${kind}">${label}</button>`).join('')}</div></details>`).join('')}</div>
  <div id="puml-tools" hidden aria-label="${htmlT('Компоненты PlantUML')}">${pumlGroups.map(([title,tools])=>`<details><summary>${title}</summary><div class="menu">${tools.map(([id,label])=>`<button data-puml="${id}">${label}</button>`).join('')}</div></details>`).join('')}</div>
  <div class="appearance-pickers">${diagramSettingsMarkup}${appearanceMarkup}
@@ -107,7 +114,7 @@ document.querySelector('#app').innerHTML = `
   <summary data-hint="${htmlT('Цветовая схема')}"><i class="theme-sample" aria-hidden="true"></i><span></span></summary>
   <div class="menu">${themeButtons}</div>
  </details>
- <div class="autosave-tools"><button id="autosave" aria-label="${htmlT('Автосохранение')}" aria-pressed="false">
+ <div class="autosave-tools">${analysisButton}<button id="autosave" aria-label="${htmlT('Автосохранение')}" aria-pressed="false">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
    <path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/>
    <path d="M7.8 3v3.8a1 1 0 0 0 1 1H14a1 1 0 0 0 1-1V3M8.8 17.8 12 11l3.2 6.8M10 15.6h4"/>
@@ -122,7 +129,7 @@ document.querySelector('#app').innerHTML = `
   <span id="state"  role="status"></span>
  </div>
  <div class="work-area"><div id="panel-shortcuts" aria-label="${htmlT('Панели')}"><button data-panel="space" data-hint="${htmlT('Пространство')}" aria-label="${htmlT('Пространство')}" aria-controls="space" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6L18 8L12 18Z"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="8" r="3"/><circle cx="12" cy="18" r="3"/></svg></button><button data-panel="navigation" data-hint="${htmlT('Навигация')}" aria-label="${htmlT('Навигация')}" aria-controls="navigation" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5V19H18M6 12H18"/><rect x="3" y="2" width="6" height="5" rx="1"/><rect x="15" y="10" width="6" height="4" rx="1"/><rect x="15" y="17" width="6" height="4" rx="1"/></svg></button><button data-panel="calendar" data-hint="${htmlT('Календарь')}" aria-label="${htmlT('Календарь')}" aria-controls="calendar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10H21M8 2V7M16 2V7M7 14H9M11 14H13M15 14H17M7 18H9M11 18H13"/></svg></button><button data-panel="diagnostics" data-hint="${htmlT('Диагностика')}" aria-label="${htmlT('Диагностика')}" aria-controls="diagnostics" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M3 13h4l3-6 4 10 3-6 2 2h3" fill="none"/></svg></button><button id="terminal-shortcut" data-hint="${htmlT('Системный терминал')}" aria-label="${htmlT('Системный терминал')}" aria-controls="terminal-panel" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5L10 11L4 17M12 18H21"/></svg></button></div><div class="work-content"><div class="document-area"><aside id="manual-navigation" aria-label="${htmlT('Навигация по инструкции')}" hidden><div class="panel-title">${htmlT('Инструкция пользователя')}</div><div id="manual-contents"></div></aside><aside id="calendar" aria-label="${htmlT('Календарь')}" hidden></aside><aside id="diagnostics" aria-label="${htmlT('Диагностика')}" hidden></aside><aside id="space" aria-label="${htmlT('Пространство')}" hidden><div class="panel-title">${htmlT('Пространство')}</div></aside><aside id="navigation" aria-label="${htmlT('Навигация файлов')}"><div class="panel-title">${htmlT('Навигация')}</div><div id="navigation-content"><p id="navigation-selection"></p><div class="navigation-actions"><button id="create-directory">${htmlT('+ Каталог')}</button><button id="create-file" data-hint="${htmlT('Создать файл с точным именем, в том числе без расширения')}">${htmlT('+ Файл')}</button><button id="create-markdown">${htmlT('+ Файл md')}</button><button id="create-mindmap" data-hint="${htmlT('Создать майнд-карту в выбранном каталоге')}">${htmlT('+ Майнд-карта')}</button><button id="create-puml">${htmlT('+ Файл puml')}</button></div><div id="file-tree" role="tree" aria-label="${htmlT('Пути открытых файлов')}"></div></div></aside><div id="navigation-splitter" role="separator" tabindex="0" aria-label="${htmlT('Ширина боковой панели')}" aria-orientation="vertical"></div><main data-mode="split"><section id="empty-space"><p>${htmlT('Откройте файл в пространстве')}</p><button data-command="open">${htmlT('Открыть файл…')} <kbd>Ctrl+O</kbd></button><button data-command="new">${htmlT('Новый файл')} <kbd>Ctrl+N</kbd></button></section><section class="editor-pane"><pre id="highlight" aria-hidden="true"><code id="highlight-content"></code></pre><textarea id="editor" aria-label="${htmlT('Исходный Markdown')}" spellcheck="false"></textarea></section><div id="splitter" role="separator" tabindex="0" aria-label="${htmlT('Ширина редактора')}" aria-orientation="vertical" aria-controls="editor preview" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"></div><article id="preview" aria-label="${htmlT('Просмотр Markdown')}"></article></main><div id="minimap" role="scrollbar" tabindex="0" aria-label="${htmlT('Миникарта документа')}" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="minimap-content" aria-hidden="true"></div><div id="minimap-viewport" aria-hidden="true"></div></div></div><section id="terminal-panel" aria-label="${htmlT('Системный терминал')}" hidden><div id="terminal-splitter" role="separator" tabindex="0" aria-label="${htmlT('Высота терминала')}" aria-orientation="horizontal" aria-valuemin="14" aria-valuemax="50"></div><div class="terminal-panes"></div><div class="terminal-message" role="status"></div></section></div></div>
- <footer><span class="document-info"><span class="text-zoom-tools"><button id="zoom" data-hint="${htmlT('Сбросить масштаб (Ctrl+0)')}">100%</button> · <button id="preview-zoom" data-hint="${htmlT('Сбросить масштаб просмотра')}">${htmlT('Просмотр: 100%')}</button> · </span><span id="status" role="status"></span><span id="document-format">Markdown</span><span id="document-encoding"> · UTF-8</span></span></footer>
+ <footer><span class="document-info">${analysisProgress}<span class="text-zoom-tools"><button id="zoom" data-hint="${htmlT('Сбросить масштаб (Ctrl+0)')}">100%</button> · <button id="preview-zoom" data-hint="${htmlT('Сбросить масштаб просмотра')}">${htmlT('Просмотр: 100%')}</button> · </span><span id="status" role="status"></span><span id="document-format">Markdown</span><span id="document-encoding"> · UTF-8</span></span></footer>
  <dialog id="confirm"><h2>${htmlT('Сохранить изменения?')}</h2><p>${htmlT('В документе есть несохранённые изменения.')}</p><div><button data-answer="cancel">${htmlT('Отмена')}</button><button data-answer="discard">${htmlT('Не сохранять')}</button><button data-answer="save">${htmlT('Сохранить')}</button></div></dialog>
  ${workspaceSearchMarkup}
  <dialog id="search"><h2>${htmlT('Поиск в исходнике')}</h2><label>${htmlT('Найти')} <input id="search-text" type="text"></label><label id="replace-label">${htmlT('Заменить на')} <input id="replace-text" type="text"></label><p id="search-status" role="status"></p><button id="search-next">${htmlT('Найти далее')}</button><button id="replace-one">${htmlT('Заменить')}</button><button id="replace-all">${htmlT('Заменить всё')}</button><button id="search-close">${htmlT('Закрыть')}</button></dialog>
@@ -139,6 +146,7 @@ document.querySelector('#app').innerHTML = `
   </div>
   <h3>${htmlT('Лицензии библиотек')}</h3>
   <details><summary>OpenMono Regular · SIL OFL 1.1</summary><pre id="openmono-license"></pre></details>
+  <details><summary>Rust · Tree-sitter</summary><pre id="index-licenses"></pre></details>
   <details><summary>Lezer · MIT</summary><pre id="lezer-license"></pre></details>
   <details><summary>Mermaid · MIT</summary><pre id="mermaid-license"></pre></details>
   <details><summary>${htmlT('xterm.js и addon-fit · MIT')}</summary><pre id="xterm-license"></pre></details>
@@ -160,7 +168,8 @@ const minimapViewport = document.querySelector('#minimap-viewport');
 let path = '', saved = '', busy = false, mode = 'split';
 let tabs = [], active = null, nextId = 1, editorComposing = false;
 const pane=document.querySelector('.editor-pane');
-const gutter=setupGitGutter({
+let codeNavigation;
+const gitGutter=setupGitGutter({
  pane,api:()=>api(),tab:()=>active,history:()=>gitPanel.history(),
  context(context,from){
   if(textEditor.active)textEditor.context(context,from);
@@ -182,6 +191,11 @@ const gutter=setupGitGutter({
   else{lineNumbers.jump(number);syncHighlight();syncMinimap();}
  },
 });
+// Оба редактора вызывают этот обработчик только для видимых строк.
+const gutter={...gitGutter,row(node,number,kind){
+ gitGutter.row(node,number,kind);
+ codeNavigation?.mark(node,number);
+}};
 const lineNumbers=setupLineNumbers(editor,pane,gutter);
 const isManual = () => Object.hasOwn(manuals,active?.virtual);
 const isEmpty = () => active?.virtual==='empty';
@@ -195,6 +209,7 @@ const formatFor = doc => doc.format || (!doc.path || /\.(md|markdown)$/i.test(do
 const textEditor=setupTextEditor({
  pane,gutter,readOnly:()=>busy||isReadOnly(),scheduleView,applyEdit,
  changed(dirtyChanged){
+  codeNavigation?.sync();
   if(dirtyChanged){
    renderTabs(false);renderNavigation();spaceController?.refreshDirty();gitPanel.sync(path,true);
    updateDocumentState();
@@ -322,6 +337,7 @@ const navigation = document.querySelector('#navigation');
 const space = document.querySelector('#space');
 let agents;
 let spaceController=null, currentRoot='', starting=false;
+const codeAnalysis=setupCodeAnalysis({api,readPreference,writePreference,workspace:()=>currentRoot,status});
 const otherSpaces=new Map();
 let views=createTabViews(currentRoot,readPreference,writePreference);
 // Один файл может быть виден в нескольких наборах вкладок. Текст и история
@@ -348,7 +364,7 @@ function restoreDocuments(state){
 async function switchWorkspace(root){
  if(root===currentRoot)return;
  const bridge=api();
- if(starting&&!bridge.RestoreWorkspaceSession){currentRoot=root;clients.switchWorkspace(root);agents?.sync(starting);return;}
+ if(starting&&!bridge.RestoreWorkspaceSession){currentRoot=root;codeAnalysis.restore();clients.switchWorkspace(root);agents?.sync(starting);return;}
  flush();
  if(!starting){
   const stored=await remember();
@@ -357,7 +373,7 @@ async function switchWorkspace(root){
  }
  const cached=otherSpaces.get(root);
  otherSpaces.delete(root);
- currentRoot=root;clients.switchWorkspace(root);tabs=cached?.tabs||[];active=null;
+ currentRoot=root;codeAnalysis.restore();clients.switchWorkspace(root);tabs=cached?.tabs||[];active=null;
  agents?.sync(starting);
  views=cached?.views||createTabViews(root,readPreference,writePreference);
  createdDirectories=cached?.createdDirectories||new Set();
@@ -1027,6 +1043,7 @@ diskWarning.onclick=async()=>{
 window.addEventListener('beforeunload',()=>disk.stop());
 
 function activate(tab) {
+ codeNavigation?.reset();
  finishDrag();
  const wasManual = isManual() || (!active && activePanel === 'manual');
  if(active && !wasManual) documentPanel = activePanel;
@@ -1258,7 +1275,7 @@ function update() {
  diagramPan.cancel();preview.classList.remove('diagram-preview');
  // Убираем разметку старого файла до измерения вкладок и рабочей области.
  markedParts=[];highlightContent.replaceChildren();
- flush();renderTabs(false);renderNavigation();spaceController?.refreshDirty();
+ flush();codeNavigation?.sync();renderTabs(false);renderNavigation();spaceController?.refreshDirty();
  status.removeAttribute('data-hint');gitPanel.sync(path,!isReadOnly()&&!isMindmap());
  const markup=sourceMarkup();
  active.codeHighlighted=markup.code;
@@ -1301,7 +1318,7 @@ function update() {
   });
  }
  document.querySelectorAll('[data-command]').forEach(button=>{
-  if(gitPanel.isCommand(button.dataset.command))return;
+  if(gitPanel.isCommand(button.dataset.command)||button.dataset.command.startsWith('code'))return;
   button.disabled=(isEmpty()&&['closeTab','selectAll','copy'].includes(button.dataset.command)) || (isMindmap()&&['find','replace'].includes(button.dataset.command)) || (isReadOnly() && ['save','saveAs','edit','split','undo','redo','cut','paste','replace','find'].includes(button.dataset.command)) || (fixedMode() && ['edit','split','preview'].includes(button.dataset.command));
  });
  document.querySelectorAll('[data-mode]').forEach(button=>button.disabled=!!fixedMode() || (isManual() && button.dataset.mode!=='preview'));
@@ -1442,12 +1459,51 @@ async function save(saveAs = false) {
  const renamed=path!==doc.path;
  active.diskWarning='';path = doc.path; saved = snapshot; update(); if(renamed)spaceController.projects?.activate(path); void gitPanel.refresh(); void spaceController.refreshGit(path); setMode(mode); if(renamed)await rememberAll();else await remember(); return true;
 }
+function applySetting(name){
+ document.querySelectorAll('nav details').forEach(item=>item.open=false);
+ if(name.startsWith('uiFont:')){
+  return chooseInterfaceFont(name);
+ }
+ if(name.startsWith('language:')){
+  return chooseLanguage(name.slice(9),text=>{status.textContent=text;});
+ }
+ if(name.startsWith('theme:')){
+  if(themePicker.open){themePicker.open=false;themeSummary.focus();}
+  setTheme(name.slice(6),true);
+  return;
+ }
+ if(name==='codeAnalysis'){
+  codeAnalysis.change();
+  return;
+ }
+ if(name==='systemLog'){
+  logs.toggle();return;
+ }
+ if(['autosave30','autosave60','autosaveOff','terminalReader'].includes(name)){
+  if(name==='terminalReader')status.textContent=terminal.toggleReader()?t('Экранный диктор терминала включён'):t('Экранный диктор терминала выключен');
+  else chooseAutosave(name!=='autosaveOff',name==='autosaveOff'?autoSeconds:Number(name.slice(8)));
+  return;
+ }
+}
 async function command(name, tabId) {
  // Нативное меню также получает команды, когда поверх редактора открыт ролик.
  const tour=document.querySelector('#startup-tour[open]');
  if(tour){
   if(name!=='close')return;
   tour.querySelector('.tour-skip').click();
+ }
+ const options=document.querySelector('#preferences[open]');
+ if(options){
+  if(name==='close')options.querySelector('.prefs-cancel').click();
+  return;
+ }
+ if(name==='preferences'){
+  document.querySelectorAll('nav details').forEach(item=>item.open=false);
+  if(!busy&&!document.querySelector('dialog[open]'))return openPreferences({
+   api,applySetting,restart:()=>command('restart'),workspace:()=>currentRoot,agent:agents.agentName,themes,ideZoom,
+   notice:text=>{status.textContent=text;},
+  });
+  return;
  }
  if(name==='agentName'||name==='showTour'){
   document.querySelectorAll('nav details').forEach(item=>item.open=false);
@@ -1456,33 +1512,10 @@ async function command(name, tabId) {
   else showStartupTour({manual:true});
   return;
  }
- if(name.startsWith('uiFont:')){
-  document.querySelectorAll('nav details').forEach(item=>item.open=false);
-  return chooseInterfaceFont(name);
- }
- if(name.startsWith('language:')){
-  document.querySelectorAll('nav details').forEach(item=>item.open=false);
-  return chooseLanguage(name.slice(9),text=>{status.textContent=text;});
- }
- if(name.startsWith('theme:')){
-  document.querySelectorAll('nav details').forEach(item=>item.open=false);
-  if(themePicker.open){themePicker.open=false;themeSummary.focus();}
-  setTheme(name.slice(6),true);
-  return;
- }
- if(name==='systemLog'){
-  document.querySelectorAll('nav details').forEach(item=>item.open=false);
-  logs.toggle();return;
- }
- if(['autosave30','autosave60','autosaveOff','terminalReader'].includes(name)){
-  document.querySelectorAll('nav details').forEach(item=>item.open=false);
-  if(name==='terminalReader')status.textContent=terminal.toggleReader()?t('Экранный диктор терминала включён'):t('Экранный диктор терминала выключен');
-  else chooseAutosave(name!=='autosaveOff',name==='autosaveOff'?autoSeconds:Number(name.slice(8)));
-  return;
- }
+ if(/^(?:uiFont:|language:|theme:|codeAnalysis$|systemLog$|autosave(?:30|60|Off)$|terminalReader$)/.test(name))return applySetting(name);
  if(autoWriting)await autoWriting.catch(()=>{});
- if(name==='close')sheets.close();
- if(gitPanel.visible()||document.querySelector('.mermaid-dialog[open],#workspace-search[open],#command-sheet[open]'))return;
+ if(name==='close'||name==='restart')sheets.close();
+ if((gitPanel.visible()&&name!=='restart')||document.querySelector('.mermaid-dialog[open],#workspace-search[open],#command-sheet[open],#code-navigation[open]'))return;
  if(gitPanel.isCommand(name)){
   document.querySelectorAll('nav details').forEach(item=>item.open=false);
   return gitPanel.command(name);
@@ -1492,6 +1525,7 @@ async function command(name, tabId) {
  document.querySelectorAll('nav details').forEach(item => item.open = false);
  if (busy) return;
  if(ideZoom(name))return;
+ if(codeNavigation?.command(name))return;
  if(name==='workspaceFind'||name==='workspaceReplace'){
   workspaceSearch(name==='workspaceReplace',searchSelection());return;
  }
@@ -1581,7 +1615,7 @@ async function command(name, tabId) {
    }else{renderTabs(false);renderNavigation();}
    await remember();
   }
-  if (name === 'close') {
+  if (name === 'close'||name==='restart') {
    flush();
    const previous = active;
    try{
@@ -1594,7 +1628,8 @@ async function command(name, tabId) {
    }finally{activate(previous);}
    if(!await rememberAll())return;
    terminal.save();
-   if (api()) await api().Quit();
+   if(name==='restart')await api().Restart(currentRoot);
+   else if(api())await api().Quit();
   }
  } catch(error) { logError(t('Редактор'),error);status.textContent = t('Ошибка: {0}',tError(error)); } finally { busy=false; editor.readOnly=isReadOnly(); }
 }
@@ -1629,6 +1664,7 @@ document.querySelectorAll('[data-command]').forEach(button=>button.onclick=()=>c
 document.querySelectorAll('button[data-mode]').forEach(button=>button.onclick=()=>setMode(button.dataset.mode));
 document.querySelector('#openmono-license').textContent=openMonoLicense;
 document.querySelector('#lezer-license').textContent=lezerLicense;
+document.querySelector('#index-licenses').textContent=indexLicenses;
 document.querySelector('#yaml-license').textContent=yamlLicense;
 document.querySelector('#client-licenses').textContent=clientLicenses;
 document.querySelector('#voice-licenses').textContent=voiceLicenses;
@@ -1725,7 +1761,13 @@ document.addEventListener('click',event=>{
  for(const menu of topMenus)if(menu.open&&!menu.contains(event.target))menu.open=false;
 });
 document.addEventListener('keydown',event=>{
- if(document.querySelector('dialog[open]') || event.isComposing || event.altKey || event.defaultPrevented) return;
+ if(document.querySelector('dialog[open]') || event.isComposing || event.defaultPrevented) return;
+ if(event.altKey){
+  if(event.ctrlKey&&!event.metaKey&&!event.shiftKey&&event.code==='KeyS'&&!event.getModifierState?.('AltGraph')){
+   event.preventDefault();if(!event.repeat)command('preferences');
+  }
+  return;
+ }
  // Shift без Ctrl применяется вне ввода: заглавные буквы и выделение остаются нативными.
  if(event.shiftKey && !event.ctrlKey && !event.metaKey && !event.target.closest?.('textarea,input,select,[contenteditable]')) {
   if(['ArrowLeft','ArrowRight'].includes(event.key)) {
@@ -1921,6 +1963,33 @@ async function openWorkspaceFile(filename,rel,asText,treeRoot){
  if(doc){addDocument(doc,asText);await remember();}
  return !!doc;
 }
+codeNavigation=setupCodeNavigation({
+ api,pane,root:()=>currentRoot,active:()=>active,tabs:allTabs,views:()=>views,
+ blocked:()=>busy||starting||editorComposing||gitPanel.visible(),
+ notify:text=>{status.textContent=text;},
+ position(){
+  if(!textEditor.active)return {start:editor.selectionStart,end:editor.selectionEnd,top:editor.scrollTop,left:editor.scrollLeft};
+  const position={};textEditor.capture(position);return position;
+ },
+ show(doc,symbol,position){
+  const switched=doc!==active;
+  if(switched)addDocument(doc);
+  if(symbol){
+   selectMatch(symbol.start,symbol.name);
+   focusSource();
+  }else{
+   clearMatch();
+   if(textEditor.active)textEditor.restoreSelection(position);
+   else{
+    focusSource();editor.setSelectionRange(position.start,position.end);
+    editor.scrollTop=position.top;editor.scrollLeft=position.left;
+    syncHighlight();syncMinimap();
+   }
+  }
+  scheduleView();
+  if(switched)void remember();
+ },
+});
 const workspaceSearch=setupWorkspaceSearch({
  api,root:()=>spaceController.root(),tabs:allTabs,
  async open(rel,phrase){

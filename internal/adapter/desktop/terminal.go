@@ -16,6 +16,9 @@ func (a *App) ConfigureTerminals(t *usecase.Terminals) {
 	})
 }
 func (a *App) Shutdown(_ context.Context) {
+	if a.codeIndex != nil {
+		a.codeIndex.Shutdown()
+	}
 	if a.voice != nil {
 		a.voice.Shutdown()
 	}

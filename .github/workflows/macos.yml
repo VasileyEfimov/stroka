@@ -6,6 +6,9 @@ on:
     paths:
       - wails.json
       - build/release.mjs
+      - build/lang-index.mjs
+      - lang-index/**
+      - internal/infrastructure/indexbin/**
       - build/darwin/**
       - .github/workflows/macos.yml
   workflow_dispatch:
@@ -17,6 +20,8 @@ jobs:
   macos:
     runs-on: macos-15
     timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,6 +34,10 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - name: Подготовить Rust для Apple Silicon и Intel
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Подготовить редактор и Wails
         run: |
           npm ci --include=optional --prefix editor
@@ -36,7 +45,7 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Собрать, подписать и проверить обе архитектуры
         run: |
-          node --test build/darwin/package.test.mjs
+          node --test build/darwin/*.test.mjs
           node build/release.mjs macos --universal
           shasum -a 256 build/bin/macos/install/*.zip
       - name: Проверить запуск на Mac сборки

@@ -1,0 +1,6 @@
+#code-analysis{margin-right:4px}
+#code-progress:not([hidden]){display:inline-flex;align-items:center;gap:6px;margin-right:12px;color:var(--muted)}
+#code-progress progress{width:clamp(54px,7vw,100px);height:6px;accent-color:var(--accent)}
+#code-progress b{font:inherit;font-variant-numeric:tabular-nums}
+#code-progress b:empty{display:none}
+@media(max-width:860px){#code-progress>span{display:none}}

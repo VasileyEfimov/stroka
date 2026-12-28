@@ -1,5 +1,15 @@
 package domain
 
+import "strings"
+
+// CodeIndexPath принимает путь с разделителем /. Наблюдатель может смотреть
+// из корня родительского Git-проекта, поэтому учитываем и вложенные корни.
+func CodeIndexPath(path string) bool {
+	const cache = ".stroka/index"
+	return path == cache || strings.HasPrefix(path, cache+"/") ||
+		strings.HasSuffix(path, "/"+cache) || strings.Contains(path, "/"+cache+"/")
+}
+
 // WorkspaceEntry хранит путь и выбранный при подключении тип без снимка дерева.
 type WorkspaceEntry struct {
 	Root  string `json:"root"`

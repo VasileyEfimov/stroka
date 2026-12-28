@@ -38,6 +38,12 @@ func entryPath(root, rel string, plain bool) (string, error) {
 	return filepath.FromSlash(rel), nil
 }
 
+// Родитель .stroka доступен для профилей. Проверяем путь вместе с именем
+// нового объекта, даже когда индексатор ещё не создавал свой каталог.
+func protectedEntryTarget(target string, plain bool) bool {
+	return domain.CodeIndexPath(filepath.ToSlash(target)) || !plain && (target == "Корзина" || target == "Общее")
+}
+
 // Сверяем каталог с открытым дескриптором и далее работаем относительно
 // него. Подмена родителя внешней ссылкой не должна перенаправить операции.
 func openWorkspaceRoot(root string) (*os.Root, error) {
@@ -96,7 +102,7 @@ func (w *Workspace) changeEntry(root, action, rel, name string) (domain.Workspac
 			name += "." + action
 		}
 		target = filepath.Join(src, name)
-		if !plain && (target == "Корзина" || target == "Общее") {
+		if protectedEntryTarget(target, plain) {
 			return empty, errors.New("служебный каталог защищён")
 		}
 		if action == "directory" {
@@ -131,7 +137,7 @@ func (w *Workspace) changeEntry(root, action, rel, name string) (domain.Workspac
 		if strings.HasPrefix(target, src+string(filepath.Separator)) {
 			return empty, errors.New("нельзя помещать каталог внутрь себя")
 		}
-		if !plain && (target == "Корзина" || target == "Общее") {
+		if protectedEntryTarget(target, plain) {
 			return empty, errors.New("служебный каталог защищён")
 		}
 		if action == "copy" {
@@ -241,7 +247,11 @@ func copyEntry(root *os.Root, src, target string, info os.FileInfo) (string, err
 					return err
 				}
 				for _, name := range names {
-					if err := copyNode(filepath.Join(from, name), filepath.Join(to, name), depth+1); err != nil {
+					child := filepath.Join(from, name)
+					if domain.CodeIndexPath(filepath.ToSlash(child)) {
+						continue
+					}
+					if err := copyNode(child, filepath.Join(to, name), depth+1); err != nil {
 						return err
 					}
 				}

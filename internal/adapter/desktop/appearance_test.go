@@ -130,7 +130,7 @@ func TestInterfaceFontChecks(t *testing.T) {
 	c := a.Commands()
 	check := func(mono bool) {
 		t.Helper()
-		sub := a.Menu().Items[4].SubMenu.Items[1]
+		sub := a.Menu().Items[4].SubMenu.Items[2]
 		if sub.Label != "Шрифт интерфейса" || sub.SubMenu == nil || len(sub.SubMenu.Items) != 2 {
 			t.Fatal("Потеряно меню шрифта интерфейса")
 		}
@@ -166,7 +166,7 @@ func TestSavedSystemFontAtStartup(t *testing.T) {
 	a := New(nil, nil, nil)
 	a.ConfigureMenuFont(func(bool) { t.Fatal("Системный шрифт уже применён") })
 	a.Commands().SetMenuChecks([]string{"uiFont:system"})
-	if !a.Menu().Items[4].SubMenu.Items[1].SubMenu.Items[0].Checked {
+	if !a.Menu().Items[4].SubMenu.Items[2].SubMenu.Items[0].Checked {
 		t.Fatal("Потерян выбор системного шрифта")
 	}
 }

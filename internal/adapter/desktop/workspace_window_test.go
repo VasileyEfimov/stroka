@@ -221,3 +221,49 @@ func TestWorkspaceWindowSeparateSessions(t *testing.T) {
 		}
 	}
 }
+
+func TestRestartWindow(t *testing.T) {
+	a := windowApp(t.TempDir())
+	c := a.Commands()
+	state, err := c.WorkspaceAttach(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := state.Root
+	var starts, quits int
+	quit := func() { quits++ }
+	a.openWindow = func(path string) error {
+		starts++
+		if path != root {
+			t.Fatal(path)
+		}
+		if starts == 1 {
+			return os.ErrPermission
+		}
+		return nil
+	}
+	if c.restart(t.TempDir(), quit) == nil || starts != 0 {
+		t.Fatal("сменился корень")
+	}
+	if !errors.Is(c.restart(root, quit), os.ErrPermission) || quits != 0 || a.quitting.Load() {
+		t.Fatal("не удалось отменить перезапуск")
+	}
+	for range 2 {
+		if err := c.restart(root, quit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if starts != 2 || quits != 1 {
+		t.Fatal(starts, quits)
+	}
+	empty := windowApp(t.TempDir())
+	empty.openWindow = func(path string) error {
+		if path != "" {
+			t.Fatal(path)
+		}
+		return nil
+	}
+	if err := empty.Commands().restart("", quit); err != nil || quits != 2 {
+		t.Fatal(err, quits)
+	}
+}

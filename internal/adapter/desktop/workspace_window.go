@@ -28,7 +28,11 @@ func launchWorkspace(root string) error {
 		return err
 	}
 	// Команда фиксирована, весь путь передаётся одним аргументом без оболочки.
-	cmd := exec.Command(executable, workspaceFlag, root)
+	var args []string
+	if root != "" {
+		args = []string{workspaceFlag, root}
+	}
+	cmd := exec.Command(executable, args...)
 	if err = cmd.Start(); err != nil {
 		return err
 	}
@@ -84,4 +88,35 @@ func (c *Commands) WorkspaceOpenWindow(root string) error {
 		return fmt.Errorf("%s: %w", c.app.t("не удалось открыть новое окно"), err)
 	}
 	return nil
+}
+
+// Restart вызывается после сохранения сеансов и проверки правок. При ошибке
+// запуска окно остаётся открытым. Остальные окна Stroka не затрагиваются.
+func (c *Commands) Restart(root string) error {
+	return c.restart(root, c.app.quit)
+}
+
+func (c *Commands) restart(root string, quit func()) error {
+	if !c.app.quitting.CompareAndSwap(false, true) {
+		return nil
+	}
+	if err := c.startReplacement(root); err != nil {
+		c.app.quitting.Store(false)
+		return err
+	}
+	quit()
+	return nil
+}
+
+func (c *Commands) startReplacement(root string) error {
+	if root != "" {
+		if c.app.workspaces == nil || !c.app.workspaces.Current(root) {
+			return errors.New(c.app.t("пространство изменилось"))
+		}
+		return c.WorkspaceOpenWindow(root)
+	}
+	if c.app.openWindow == nil {
+		return errors.New(c.app.t("запуск нового окна недоступен"))
+	}
+	return c.app.openWindow("")
 }

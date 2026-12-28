@@ -128,6 +128,11 @@ export function setupTextEditor({pane,readOnly,changed,scheduleView,gutter,apply
   focus(){view.focus();},
   capture(position){Object.assign(position,view.scroll(),{start:this.start,end:this.end});},
   restore(position){view.restore(position,false);},
+  restoreSelection(position){
+   session.breakGroup();
+   session.select(Math.min(position.start,session.doc.length),Math.min(position.end,session.doc.length));
+   view.restore(position);
+  },
   zoom(value){view?.zoom(lineHeight(value));},
   minimap(show){
    if(!show&&document.activeElement?.classList.contains('se-map'))view?.focus();

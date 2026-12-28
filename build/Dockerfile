@@ -2,6 +2,7 @@
 # Компиляторы и пакеты разработки остаются в контейнере, не меняя host APT.
 FROM golang:1.25-bookworm AS go-toolchain
 FROM node:24-bookworm AS node-toolchain
+FROM rust:1-slim-bookworm AS rust-toolchain
 FROM ubuntu:22.04 AS builder
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -13,6 +14,16 @@ COPY --from=node-toolchain /usr/local/lib/node_modules/npm /usr/local/lib/node_m
 RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
 ENV PATH="/usr/local/go/bin:${PATH}"
 WORKDIR /src
+# Компонуем парсер с библиотеками той же Ubuntu, что и основной процесс.
+# В итоговый слой попадает только приложение со встроенным анализатором.
+FROM builder AS index-builder
+COPY --from=rust-toolchain /usr/local/cargo /usr/local/cargo
+COPY --from=rust-toolchain /usr/local/rustup /usr/local/rustup
+ENV CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup PATH="/usr/local/cargo/bin:${PATH}"
+COPY lang-index ./lang-index
+RUN cargo build --manifest-path lang-index/Cargo.toml --release --locked
+
+FROM builder AS application
 COPY go.mod go.sum ./
 RUN go mod download
 COPY editor/package.json ./editor/
@@ -33,11 +44,13 @@ RUN cd frontend && npm test
 COPY main.go ./
 COPY build/appicon.png ./build/appicon.png
 COPY internal ./internal
+COPY --from=index-builder /src/lang-index/target/release/stroka-index internal/infrastructure/indexbin/worker.bin
 RUN go test ./... && go test -race ./internal/... \
-    && go build -tags desktop,production,webkit2_41 -o /out/stroka .
+    && go test -tags lang_index ./internal/infrastructure/indexbin \
+    && go build -tags desktop,production,webkit2_41,lang_index -o /out/stroka .
 
 # Упаковка использует сведения о библиотеках именно из среды компоновки.
-FROM builder AS deb-builder
+FROM application AS deb-builder
 COPY build/linux ./build/linux
 RUN ./build/linux/deb.sh /out/stroka /out
 
@@ -46,4 +59,4 @@ COPY --from=deb-builder /out/ /
 
 # Обычный режим по-прежнему экспортирует только бинарник.
 FROM scratch AS binary
-COPY --from=builder /out/stroka /stroka
+COPY --from=application /out/stroka /stroka

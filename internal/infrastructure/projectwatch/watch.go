@@ -144,8 +144,11 @@ type observer struct {
 	*subscription
 	w *fsnotify.Watcher
 	// Каталоги refs и info могут относиться сразу к нескольким linked worktree.
-	meta     map[string][]string
-	repos    map[string]bool
+	meta  map[string][]string
+	repos map[string]bool
+	// После удаления Lstat уже не отличит папку от обычного файла.
+	// Храним только пути каталогов, уже охваченных общей подпиской.
+	dirs     map[string]bool
 	degraded bool
 }
 
@@ -169,6 +172,9 @@ func (o *observer) scan(path string, recursive bool) {
 			}
 			return nil
 		}
+		if d.IsDir() && (p == path || d.Name() == "index") && domain.CodeIndexPath(filepath.ToSlash(p)) {
+			return fs.SkipDir
+		}
 		if d.Name() == ".git" && p != o.path {
 			if d.Type()&os.ModeSymlink == 0 {
 				o.repository(filepath.Dir(p), p, d.IsDir())
@@ -181,6 +187,10 @@ func (o *observer) scan(path string, recursive bool) {
 			if p != path && !recursive {
 				return fs.SkipDir
 			}
+			if o.dirs == nil {
+				o.dirs = make(map[string]bool)
+			}
+			o.dirs[p] = true
 			o.add(p)
 		}
 		return nil
@@ -266,12 +276,26 @@ func (o *observer) refs(path string) {
 
 type batch struct {
 	files, changed, refs map[string]bool
-	removed              map[string]bool
+	removed, directories map[string]bool
 	tree, full, rebuild  bool
+}
+
+func (b *batch) directory(path string) {
+	if b.directories == nil {
+		b.directories = make(map[string]bool)
+	}
+	if len(b.directories) < 1024 {
+		b.directories[path] = true
+	} else {
+		b.full = true
+	}
 }
 
 func (b *batch) record(o *observer, e fsnotify.Event) bool {
 	path := e.Name
+	if domain.CodeIndexPath(filepath.ToSlash(path)) {
+		return false
+	}
 	// Служебные записи Git в objects, logs и *.lock не меняют снимок.
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
 		if roots, ok := o.meta[dir]; ok {
@@ -323,6 +347,7 @@ func (b *batch) record(o *observer, e fsnotify.Event) bool {
 		}
 		if e.Has(fsnotify.Create) {
 			if d, err := os.Lstat(path); err == nil && d.IsDir() && o.recursive && d.Name() != ".git" {
+				b.directory(path)
 				old := len(o.repos)
 				o.scan(path, true)
 				if old != len(o.repos) {
@@ -330,6 +355,20 @@ func (b *batch) record(o *observer, e fsnotify.Event) bool {
 				}
 			}
 		} else {
+			if o.dirs[path] {
+				b.directory(path)
+				delete(o.dirs, path)
+				// При удалении каждый дочерний каталог уже исчез отдельно.
+				// При переносе сразу всего поддерева ОС отдаёт только корень.
+				if e.Has(fsnotify.Rename) {
+					prefix := path + string(filepath.Separator)
+					for dir := range o.dirs {
+						if strings.HasPrefix(dir, prefix) {
+							delete(o.dirs, dir)
+						}
+					}
+				}
+			}
 			for root := range o.repos {
 				if contains(path, root) {
 					b.rebuild = true
@@ -440,7 +479,8 @@ func (o *observer) listen(emit func(domain.ProjectEvent)) {
 		emit(domain.ProjectEvent{
 			Scope: o.snapshot(), Refs: slices.Sorted(maps.Keys(b.refs)), Changed: slices.Sorted(maps.Keys(b.changed)),
 			Files: slices.Sorted(maps.Keys(b.files)), Removed: slices.Sorted(maps.Keys(b.removed)),
-			Tree: b.tree, Full: b.full,
+			Directories: slices.Sorted(maps.Keys(b.directories)),
+			Tree:        b.tree, Full: b.full,
 		})
 		b = batch{files: map[string]bool{}, changed: map[string]bool{}}
 		deadline = time.Time{}

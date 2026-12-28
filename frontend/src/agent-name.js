@@ -23,7 +23,11 @@ export function setupAgentName(panel,readPreference,writePreference,changed){
   if(event.key===key||event.key===null)apply(readPreference(key));
  });
 
- return function editName(){
+ function save(value){
+  writePreference(key,value);
+  apply(value);
+ }
+ function editName(){
   const dialog=document.createElement('dialog');
   dialog.id='agent-name-dialog';
   dialog.setAttribute('aria-labelledby','agent-name-label');
@@ -52,12 +56,12 @@ export function setupAgentName(panel,readPreference,writePreference,changed){
   dialog.querySelector('form').onsubmit=event=>{
    event.preventDefault();
    const value=useDefault&&input.value===initial?null:input.value.trim();
-   writePreference(key,value);
-   apply(value);
+   save(value);
    close();
   };
   document.body.append(dialog);
   dialog.showModal();
   input.focus();input.select();
- };
+ }
+ return {editName,save,initial,get value(){return saved;}};
 }

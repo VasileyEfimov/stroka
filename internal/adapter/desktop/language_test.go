@@ -78,9 +78,10 @@ func TestLanguageMenusAndDialogs(t *testing.T) {
 			a.ConfigureLanguage(lang.code, "de-DE", nil)
 			root := a.Menu()
 			settings := root.Items[4]
-			if settings.Label != i18n.T(lang.code, "Настройки") || settings.SubMenu.Items[0].Label != i18n.T(lang.code, "Язык") ||
-				settings.SubMenu.Items[2].Label != i18n.T(lang.code, "Имя агента…") ||
-				settings.SubMenu.Items[3].Label != i18n.T(lang.code, "Показать вводный ролик") ||
+			if settings.Label != i18n.T(lang.code, "Настройки") || settings.SubMenu.Items[0].Label != i18n.T(lang.code, "Все настройки…") ||
+				settings.SubMenu.Items[1].Label != i18n.T(lang.code, "Язык") ||
+				settings.SubMenu.Items[3].Label != i18n.T(lang.code, "Имя агента…") ||
+				settings.SubMenu.Items[4].Label != i18n.T(lang.code, "Показать вводный ролик") ||
 				root.Items[2].SubMenu.Items[0].Label != i18n.T(lang.code, "Масштаб IDE") {
 				t.Fatal("потеряны настройки или команды вида")
 			}
