@@ -1,0 +1,21 @@
+/* В программном WebKitGTK затухание системных полос слева и справа
+   может обновлять один прямоугольник размером со весь редактор.
+   Оставляем штатную прокрутку, но рисуем полосы без анимации. */
+@supports selector(::-webkit-scrollbar){
+ @media (forced-colors:none){
+  .webkit-gtk :is(.agent-log,.se-viewport,#editor,#preview,.workspace-tree,.workspace-options,#navigation){
+   scrollbar-width:auto;
+   scrollbar-color:auto;
+  }
+  .webkit-gtk :is(.agent-log,.se-viewport,#editor,#preview,.workspace-tree,.workspace-options,#navigation)::-webkit-scrollbar{
+   width:12px;height:12px;
+  }
+  .webkit-gtk :is(.agent-log,.se-viewport,#editor,#preview,.workspace-tree,.workspace-options,#navigation)::-webkit-scrollbar-thumb{
+   background:var(--muted);background-clip:padding-box;
+   border:3px solid transparent;border-radius:8px;
+  }
+  .webkit-gtk :is(.agent-log,.se-viewport,#editor,#preview,.workspace-tree,.workspace-options,#navigation)::-webkit-scrollbar-thumb:hover{
+   background-color:var(--text);
+  }
+ }
+}

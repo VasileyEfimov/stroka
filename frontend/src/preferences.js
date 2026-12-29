@@ -73,7 +73,7 @@ function navigation(dialog){
  return id=>{search.value='';search.oninput();select(dialog.querySelector('#prefs-tab-'+id));};
 }
 
-export async function openPreferences({api,applySetting,restart,workspace,agent,themes,ideZoom,notice}){
+export async function openPreferences({api,applySetting,readPreference,writePreference,restart,workspace,agent,themes,ideZoom,notice}){
  const dialog=document.createElement('dialog');
  dialog.id='preferences';
  dialog.setAttribute('aria-label',t('Настройки'));
@@ -134,13 +134,18 @@ export async function openPreferences({api,applySetting,restart,workspace,agent,
  const toggle=(page,title,id)=>field(page,title,id,'checkbox',pressed(id),checked=>{
   if(checked!==pressed(id))return applySetting(id);
  });
- toggle('preview',t('Отключить превью'),'disableStartupPreview');
+ const disabled=toggle('preview',t('Отключить превью'),'disableStartupPreview');
  hint('preview',t('Скрывает только заставку с овцой при запуске Stroka.'));
+ const motionKey='stroka.allow-startup-motion';
+ const motion=field('preview',t('Воспроизводить видео даже при ограничении движения в системе'),
+  'allowStartupMotion','checkbox',readPreference(motionKey)==='true',value=>writePreference(motionKey,value?'true':null));
+ motion.disabled=disabled.checked;
+ disabled.onchange=()=>{motion.disabled=disabled.checked;};
  const play=document.createElement('button');
  play.type='button';
  play.id='prefs-play-preview';
  play.innerHTML=`<span>${htmlT('Просмотреть')}</span>`;
- play.onclick=()=>window.dispatchEvent(new Event('stroka:preview-startup'));
+ play.onclick=()=>window.dispatchEvent(new CustomEvent('stroka:preview-startup',{detail:t('Включить звук')}));
  q('#prefs-preview').append(play);
  toggle('terminal',t('Поддержка экранного диктора в терминале'),'terminalReader');
  toggle('terminal',t('Системные логи'),'systemLog');

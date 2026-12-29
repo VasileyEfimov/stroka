@@ -143,8 +143,16 @@ test('Отключить превью — общая отметка в двух 
   q('#prefs-tab-preview').click();
   assert.equal(q('#prefs-preview').hidden,false);
   const box=q('#prefs-preview #prefs-disableStartupPreview');
+  const motion=q('#prefs-allowStartupMotion');
+  const motionKey='stroka.allow-startup-motion';
+  assert.equal(motion.checked,false);
+  motion.click();
+  assert.equal(window.localStorage.getItem(motionKey),null);
+  q('.prefs-apply').click();await check(false);
+  assert.equal(window.localStorage.getItem(motionKey),'true');
   assert.equal(box.checked,false);
   box.click();await check(false);
+  assert.equal(motion.disabled,true);
   q('.prefs-apply').click();await check(true);
   let plays=0;
   window.addEventListener('stroka:preview-startup',()=>plays++);
@@ -158,7 +166,10 @@ test('Отключить превью — общая отметка в двух 
   q('#preferences').dispatchEvent(new window.Event('cancel',{cancelable:true}));
   assert.ok(q('#preferences').open);
   splash.remove();
-  box.click();q('.prefs-cancel').click();await check(true);
+  box.click();
+  assert.equal(motion.disabled,false);
+  motion.click();q('.prefs-cancel').click();await check(true);
+  assert.equal(window.localStorage.getItem(motionKey),'true');
   window.localStorage.removeItem(key);
   window.dispatchEvent(new window.StorageEvent('storage',{key}));
   await check(false);
@@ -1473,6 +1484,128 @@ test('Git файлов дерева: отмена только для измен
   assert.equal(requests[2].file,'/ws/gone');assert.deepEqual([...requests[2].paths],['gone']);
   assert.equal(requests[2].token,'token');assert.ok(requests[2].confirm);
  }finally{dom.window.close();}
+});
+
+async function gitSelectionFixture(t,groups,active='/ws/note.md'){
+ const state={root:'/ws',nodes:['lib','pkg'].map(dir=>({path:dir,name:dir,directory:true,
+  children:['a','b','c'].map(name=>({path:dir+'/'+name,name}))}))};
+ const checks=[],calls=[],requests=[];
+ const {dom,doc,window,editor}=setup({
+  WorkspaceLast:async()=>state.root,WorkspaceOpen:async()=>state,WorkspaceRefresh:async()=>state,
+  RestoreWorkspaceSession:async()=>({documents:[{path:active,text:'исходный текст'}]}),
+  GitWorkspaceFiles:async(root,paths)=>{checks.push([root,[...paths]]);return groups();},
+  GitWorkspaceFilesRun:async(root,paths,repo,action)=>{calls.push([root,[...paths],repo,action]);return paths.length;},
+  GitInfo:async path=>({root:path.startsWith('/ws/lib')?'/ws/lib':'/ws',head:'1234567890',branch:'main'}),
+  GitRun:async q=>{requests.push(q);return 'snapshot';},
+ });
+ t.after(()=>dom.window.close());
+ await tick();await tick();
+ const mouse=(path,type,keys={})=>doc.querySelector('#space [data-path="'+path+'"]')
+  .dispatchEvent(new window.MouseEvent(type,{bubbles:true,cancelable:true,...keys}));
+ const selected=()=>[...doc.querySelectorAll('#space .tree-file[aria-selected=true]')].map(row=>row.dataset.path);
+ const buttons=()=>[...doc.querySelectorAll('.workspace-context [aria-label=Git] button')];
+ const menu=async(path='lib/b')=>{mouse(path,'contextmenu');await tick();return buttons();};
+ // Диапазон пересекает границу каталогов, последний файл добавлен через один.
+ mouse('lib/a','click',{ctrlKey:true});
+ mouse('pkg/a','click',{shiftKey:true});
+ mouse('pkg/c','click',{ctrlKey:true});
+ assert.deepEqual(selected(),['lib/a','lib/b','lib/c','pkg/a','pkg/c']);
+ assert.equal(doc.querySelectorAll('[role=tab]').length,1);
+ return {doc,window,editor,mouse,selected,buttons,menu,checks,calls,requests};
+}
+
+test('Git выделения: в каждую команду попадают только подходящие пути, выбор сохраняется',async t=>{
+ const {menu,checks,calls,selected}=await gitSelectionFixture(t,()=>[
+  {root:'/ws',untracked:[0,4],ignore:[0,3,4],added:[2],modified:[3]},
+ ]);
+ const paths=selected();
+ const labels=['Добавить в Git','Добавить в .gitignore','Удалить из Git','Отменить изменения'];
+ for(const name of labels.slice(0,3)){
+  const items=await menu();
+  assert.deepEqual(checks.at(-1),['/ws',paths]);
+  assert.deepEqual(items.map(b=>b.textContent),labels);
+  items.find(b=>b.textContent===name).click();await tick();
+  assert.deepEqual(selected(),paths);
+ }
+ assert.deepEqual(calls,[
+  ['/ws',['lib/a','pkg/c'],'/ws','add'],
+  ['/ws',['lib/a','pkg/a','pkg/c'],'/ws','ignore'],
+  ['/ws',['lib/c'],'/ws','unstageNew'],
+ ]);
+});
+
+test('Git выделения: запоздалый ответ не добавляет команды в меню без подходящих файлов',async t=>{
+ let finish;
+ const {doc,menu,mouse,buttons,checks}=await gitSelectionFixture(t,()=>finish?[]:new Promise(resolve=>{finish=resolve;}));
+ await menu();
+ mouse('lib/a','click',{ctrlKey:true});
+ assert.deepEqual(await menu('pkg/a'),[]);
+ assert.equal(checks.length,2);
+ finish([{root:'/ws',untracked:[0]}]);await tick();
+ assert.deepEqual(buttons(),[]);
+ assert.deepEqual([...doc.querySelectorAll('.workspace-context button')].map(b=>b.textContent),['Переместить','Удалить']);
+});
+
+test('Git выделения: несохранённый .gitignore в последней группе блокирует запись во всех',async t=>{
+ const {menu,editor,window,doc,calls}=await gitSelectionFixture(t,()=>[
+  {root:'/ws/lib',ignore:[0,1]},{root:'/ws/pkg',ignore:[4]},
+ ],'/ws/pkg/.gitignore');
+ editor.value='*.tmp';editor.dispatchEvent(new window.Event('input'));
+ (await menu()).find(b=>b.textContent==='Добавить в .gitignore').click();await tick();
+ assert.deepEqual(calls,[]);
+ assert.match(doc.querySelector('#status').textContent,/Сначала сохраните правки в \.gitignore/);
+ assert.equal(editor.value,'*.tmp');
+});
+
+test('Git выделения: после отказа в другом репозитории виден итог первой группы и ошибка',async t=>{
+ const {menu,window,doc,calls}=await gitSelectionFixture(t,()=>[
+  {root:'/ws/lib',ignore:[0,1,2]},{root:'/ws/pkg',ignore:[3,4]},
+ ]);
+ const bridge=window.go.desktop.Commands;
+ const write=bridge.GitWorkspaceFilesRun;
+ bridge.GitWorkspaceFilesRun=async(...args)=>{
+  if(args[2]==='/ws/pkg')throw Error('отказ в записи');
+  await write(...args);
+  return 2; // Третий путь уже попал под правило между открытием меню и записью.
+ };
+ (await menu()).find(b=>b.textContent==='Добавить в .gitignore').click();await tick();
+ assert.deepEqual(calls,[['/ws',['lib/a','lib/b','lib/c'],'/ws/lib','ignore']]);
+ assert.match(doc.querySelector('#status').textContent,/Обработано файлов: 2 из 5\. отказ в записи/);
+});
+
+test('Git выделения: при нулевом результате и отсутствии подходящих путей нет повторной записи',async t=>{
+ let covered=false;
+ const {menu,window,doc}=await gitSelectionFixture(t,()=>[
+  {root:'/ws/lib',ignore:covered?null:[0,2],modified:null,untracked:[],added:null},
+ ]);
+ window.go.desktop.Commands.GitWorkspaceFilesRun=async()=>{covered=true;return 0;};
+ const items=await menu();
+ assert.deepEqual(items.map(b=>b.textContent),['Добавить в .gitignore']);
+ items[0].click();await tick();
+ assert.match(doc.querySelector('#status').textContent,/Обработано файлов: 0 из 5\./);
+ assert.deepEqual(await menu(),[]);
+});
+
+test('Git выделения: добавление по репозиториям и один диалог отката для файлов выбранного репозитория',async t=>{
+ const {menu,doc,calls,requests}=await gitSelectionFixture(t,()=>[
+  {root:'/ws/lib',untracked:[0],modified:[1,2]},
+  {root:'/ws/pkg',untracked:[3],modified:[4]},
+ ]);
+ (await menu()).find(b=>b.textContent==='Добавить в Git').click();await tick();
+ assert.deepEqual(calls,[['/ws',['lib/a'],'/ws/lib','add'],['/ws',['pkg/a'],'/ws/pkg','add']]);
+ const rollback=(await menu()).filter(b=>b.textContent.startsWith('Отменить изменения'));
+ assert.equal(rollback.length,2);
+ rollback.find(b=>b.textContent.includes('lib')).click();await tick();
+ assert.deepEqual(requests.map(q=>q.action),['rollbackPreview']);
+ assert.equal(doc.querySelectorAll('dialog[open]').length,1);
+ assert.equal(doc.querySelector('.git-preview').textContent,'b\nc');
+ doc.querySelector('.git-actions .git-danger').click();await tick();
+ assert.deepEqual(requests.map(q=>q.action),['rollbackPreview','rollback']);
+ for(const q of requests){
+  assert.equal(q.root,'/ws/lib');
+  assert.deepEqual([...q.paths],['b','c']);
+ }
+ assert.equal(requests[1].token,'snapshot');assert.equal(requests[1].confirm,true);
 });
 
 test('пространство: внешний перенос файла отдаёт один локальный URI и только копирование',async()=>{
@@ -4072,6 +4205,36 @@ test('совпадение через границы токенов заметн
  }finally{dom.window.close();}
 });
 
+test('переключатель пространства остаётся открытым, пока Git меняет список удалённых файлов',async()=>{
+ let changes=[];
+ const {dom,doc,window}=setup({
+  WorkspaceEntries:async()=>['/ws','/two'].map(root=>({root,plain:true})),
+  WorkspaceLast:async()=>'/ws',WorkspaceOpen:async root=>({root,plain:true,nodes:[]}),
+  RestoreWorkspaceSession:async()=>({documents:[]}),
+  GitWorkspaceStatus:async()=>changes,
+ },{'stroka.active-panel':'space'});
+ try{
+  await tick();await tick();
+  const picker=doc.querySelector('#workspace-switch');
+  picker.click();
+  const list=doc.querySelector('#workspace-switch-list');
+  const press=key=>picker.dispatchEvent(new window.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+  press('End');list.scrollTop=42;
+  for(const present of [true,false]){
+   changes=present?[{path:'removed.js',status:' D'}]:[];
+   window.dispatchEvent(new window.Event('focus'));
+   await tick();
+   assert.equal(!!doc.querySelector('.git-missing'),present);
+   assert.equal(doc.querySelector('#workspace-switch-list'),list);
+   assert.equal(doc.activeElement,picker);
+   assert.equal(list.scrollTop,42);
+   assert.equal(list.querySelector('.focused').dataset.root,'/two');
+  }
+  press('Escape');
+  assert.equal(list.isConnected,false);
+ }finally{dom.window.close();}
+});
+
 test('Git выделяет игнорируемые файлы, включая содержимое исключённых папок, но не каталоги',async()=>{
  const changes=[{path:'cache/',status:'!!'},{path:'temp.txt',status:'!!'},{path:'new.txt',status:'??'}];
  const {dom,doc,editor,window,click}=setup({
@@ -5602,6 +5765,61 @@ test('Петя — длинная лента, раскрытая команда,
   scroll(0);
   assert.equal(q('.agent-question').textContent,'Вопрос 0');
   assert.equal(log.textContent.includes('Строка 0'),false);
+ }finally{dom.window.close();}
+});
+
+test('Петя — поток ответа прокручивается раз за кадр и не возвращает читателя из истории',async()=>{
+ let emit,id,finish;
+ const {dom,doc,window}=setup({
+  RestoreSession:async()=>({documents:[{path:'/ws/demo.md',text:''}]}),
+  AgentSettings:async()=>({controls:[]}),
+  AgentSend:key=>new Promise(resolve=>{id=key;finish=resolve;}),
+ },{},w=>{
+  const on=w.runtime.EventsOn;
+  w.runtime.EventsOn=(name,cb)=>name==='agent-update'?emit=cb:on(name,cb);
+ });
+ try{
+  const q=selector=>doc.querySelector(selector);
+  const frame=()=>new Promise(resolve=>window.requestAnimationFrame(resolve));
+  await tick();await tick();
+  const toggle=q('#agents-toggle');
+  toggle.click();await tick();
+  const input=q('#agents textarea'),log=q('.agent-log');
+  input.value='Начни';input.oninput();q('.agent-send').click();
+  const text=()=>log.lastElementChild?.lastElementChild?.textContent||'';
+  const stream=value=>emit({id,kind:'text',text:value});
+  const height=()=>300+text().length;
+  let y=180,reads=0,writes=0;
+  Object.defineProperties(log,{
+   scrollHeight:{get(){reads++;return height();}},
+   clientHeight:{value:120},
+   scrollTop:{get:()=>y,set(value){writes++;y=Math.min(value,height()-120);}},
+  });
+  stream('А');
+  assert.equal(text(),'А');
+  reads=writes=0;
+  for(let i=0;i<120;i++)stream('я');
+  await frame();
+  assert.equal(text(),'А'+'я'.repeat(120));
+  assert.equal(y,height()-120);
+  assert.ok(reads<=2,'измерений scrollHeight за кадр: '+reads);
+  assert.equal(writes,1);
+  stream(' до ');
+  emit({id,kind:'operation',text:JSON.stringify({id:'c',kind:'execute',title:'pwd',state:'completed'})});
+  stream(' после');
+  y=0;
+  await frame();
+  assert.match(text(),/до.*pwd.*после/s);
+  assert.equal(y,0);
+  stream('пауза');
+  toggle.click();toggle.click();
+  stream('продолжение');
+  await frame();
+  assert.match(text(),/послепаузапродолжение$/);
+  stream('незаконченный текст');
+  finish({chat:'thread',text:'Итог'});await tick();await frame();
+  assert.match(text(),/Итог/);
+  assert.doesNotMatch(text(),/незаконченный текст/);
  }finally{dom.window.close();}
 });
 
@@ -8951,6 +9169,143 @@ test('Дерево — внешний drop из ОС проходит до Wails
   receive(30,90,['/tmp/b']);await tick();
   assert.deepEqual(calls[2],['/ws','import',['/tmp/b'],'']);
  }finally{dom.window.close();}
+});
+
+async function treeDropFixture(t,{external=false,folders=false,padding=0}={}){
+ const sub={name:'sub',path:'p/sub',directory:true,expanded:true,children:[
+  ...Array.from({length:padding},(_,i)=>({name:String(i),path:'p/sub/'+i})),
+  {name:'a',path:'p/sub/a'},{name:'b',path:'p/sub/b'},
+ ]};
+ const siblings=['c','d'].map(name=>({name,path:'p/'+name,directory:folders}));
+ const state={root:'/ws',plain:true,nodes:[{name:'p',path:'p',directory:true,expanded:true,
+  children:[sub,...siblings]}]};
+ const calls=[],zoom=external?0.8:1;
+ let receive;
+ const {dom,doc,window}=setup({
+  WorkspaceLast:async()=>state.root,WorkspaceOpen:async()=>state,
+  WorkspaceChange:async(...args)=>{calls.push(args);return state;},
+  WorkspaceBatch:async(root,action,paths,parent)=>{
+   calls.push([root,action,[...paths],parent]);
+   return action==='import'?{state,done:1,error:'CONFLICT: имя уже занято'}:{state,done:paths.length};
+  },
+  WorkspaceImport:async(...args)=>{calls.push(args);return state;},
+ },{'stroka.active-panel':'space','stroka.ide-zoom':String(zoom*100)},w=>{
+  Object.defineProperty(w.navigator,'platform',{value:'Linux x86_64',configurable:true});
+  Object.assign(w,{innerWidth:1000,outerWidth:1500});
+  // WebKitGTK отдаёт размеры до zoom, а координаты события — в пикселях WebView.
+  w.document.body.getBoundingClientRect=()=>({width:w.innerWidth/zoom});
+  w.runtime.OnFileDrop=(callback,useTarget)=>{assert.equal(useTarget,false);receive=callback;};
+ });
+ t.after(()=>dom.window.close());
+ await tick();await tick();
+ const tree=doc.querySelector('#workspace-tree');
+ if(padding){tree.scrollTop=padding*23;tree.onscroll();}
+ const row=path=>tree.querySelector('[data-path="'+path+'"]');
+ const rect=(top,height)=>()=>new window.DOMRect(0,top/zoom,240/zoom,height/zoom);
+ const paths=['p','p/sub','p/sub/a','p/sub/b','p/c','p/d'];
+ paths.forEach((path,i)=>{const el=row(path);if(el)el.getBoundingClientRect=rect(20+i*20,20);});
+ for(const selector of ['#space','.workspace-tree-pane','#workspace-tree']){
+  doc.querySelector(selector).getBoundingClientRect=rect(0,220);
+ }
+ doc.elementFromPoint=(x,y)=>x===60&&y>=20&&y<140?row(paths[Math.floor(y/20)-1]):null;
+ const dataTransfer={types:external?['Files']:[],setData(type){this.types.push(type);}};
+ const drag=(path,type,y,options={})=>{
+  const event=new window.MouseEvent(type,{bubbles:true,cancelable:true,clientX:60,clientY:y,...options});
+  event.dataTransfer=dataTransfer;row(path).dispatchEvent(event);return event;
+ };
+ const lines=()=>[...doc.querySelectorAll('#space .workspace-drop-line:not([hidden])')].map(line=>line.dataset.parent);
+ return {doc,window,row,drag,lines,calls,receive};
+}
+
+test('Дерево — между строками: обе стороны границы вложенной папки ведут в родительскую',async t=>{
+ const {doc,row,drag,lines,calls}=await treeDropFixture(t);
+ drag('p/sub/a','dragstart',70);
+ drag('p/c','dragover',102);
+ assert.deepEqual(lines(),['p']);
+ drag('p/c','dragleave',102,{relatedTarget:doc.body});
+ assert.deepEqual(lines(),[]);
+ drag('p/c','dragover',118);
+ assert.deepEqual(lines(),['p']);
+ drag('p','dragover',30);
+ assert.deepEqual(lines(),[]);
+ assert.ok(row('p').classList.contains('workspace-drop'));
+ drag('p/sub/b','dragover',98);
+ assert.deepEqual(lines(),['p']);
+ assert.ok(!row('p').classList.contains('workspace-drop'));
+ drag('p/sub/b','drop',98);
+ assert.deepEqual(lines(),[]);
+ await tick();await tick();
+ assert.deepEqual(calls,[['move','p/sub/a','p']]);
+});
+
+test('Дерево — между строками: до первой папки, между свёрнутыми папками и после последней',async t=>{
+ const {row,drag,lines,calls}=await treeDropFixture(t,{folders:true});
+ drag('p/sub/a','dragstart',70);
+ drag('p','dragover',22);
+ assert.deepEqual(lines(),['']);
+ for(const [path,y] of [['p/c',102],['p/c',118],['p/d',122],['p/d',138]]){
+  drag(path,'dragover',y);
+  assert.deepEqual(lines(),['p'],path+' y='+y);
+  assert.ok(!row(path).classList.contains('workspace-drop'));
+ }
+ drag('p/c','dragover',110);
+ assert.deepEqual(lines(),[]);
+ assert.ok(row('p/c').classList.contains('workspace-drop'));
+ drag('p/d','dragover',122);
+ assert.deepEqual(lines(),['p']);
+ drag('p/d','drop',122);
+ assert.deepEqual(lines(),[]);
+ await tick();await tick();
+ assert.deepEqual(calls,[['move','p/sub/a','p']]);
+});
+
+test('Дерево — между строками: при прокрутке родитель и подпапка за пределами DOM',async t=>{
+ const {row,drag,lines,calls}=await treeDropFixture(t,{padding:320});
+ assert.equal(row('p'),null);assert.equal(row('p/sub'),null);
+ drag('p/sub/a','dragstart',70);
+ drag('p/sub/b','dragover',98);
+ assert.deepEqual(lines(),['p']);
+ drag('p/sub/b','drop',98);
+ assert.deepEqual(lines(),[]);
+ await tick();await tick();
+ assert.deepEqual(calls,[['move','p/sub/a','p']]);
+});
+
+test('Дерево — между строками: отмена убирает линию, Ctrl в начале переноса копирует группу',async t=>{
+ const {window,row,drag,lines,calls}=await treeDropFixture(t);
+ for(const path of ['p/sub/a','p/sub/b'])row(path).dispatchEvent(new window.MouseEvent('click',{ctrlKey:true}));
+ drag('p/sub/a','dragstart',70);
+ drag('p/c','dragover',118);
+ assert.deepEqual(lines(),['p']);
+ drag('p/sub/a','dragend',118);
+ assert.deepEqual(lines(),[]);
+ assert.deepEqual(calls,[]);
+ drag('p/sub/a','dragstart',70,{ctrlKey:true});
+ drag('p/c','dragover',118);
+ assert.deepEqual(lines(),['p']);
+ drag('p/c','drop',118);
+ assert.deepEqual(lines(),[]);
+ await tick();await tick();
+ assert.deepEqual(calls,[['/ws','copy',['p/sub/a','p/sub/b'],'p']]);
+});
+
+test('Дерево — между строками: Wails при 144 DPI и масштабе IDE 80% импортирует по линии без перезаписи',async t=>{
+ const {doc,drag,lines,calls,receive}=await treeDropFixture(t,{external:true});
+ const over=drag('p/sub/b','dragover',98);
+ assert.ok(over.defaultPrevented);assert.equal(over.dataTransfer.dropEffect,'copy');
+ assert.deepEqual(lines(),['p']);
+ drag('p/sub/b','drop',98);
+ assert.deepEqual(lines(),[]);
+ assert.deepEqual(calls,[]);
+ // Координаты GTK (90, 147) соответствуют точке (60, 98) у нижнего края b.
+ const files=['/tmp/new.md','/tmp/c'];
+ receive(90,147,files);await tick();await tick();
+ assert.deepEqual(calls,[['/ws','import',files,'p']]);
+ const dialog=doc.querySelector('.workspace-dialog[open]');
+ assert.equal(dialog.querySelector('input').value,'c');
+ dialog.querySelector('button[type=button]').click();await tick();
+ assert.equal(calls.length,1);
+ assert.deepEqual(lines(),[]);
 });
 
 test('Дерево — частичное удаление не удаляет оставшиеся без явного согласия',async()=>{

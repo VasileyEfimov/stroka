@@ -81,6 +81,12 @@ func (Local) Inspect(ctx context.Context, file string, full bool) (domain.GitInf
 }
 
 func repositoryRoot(ctx context.Context, dir string) (string, error) {
+	return cachedRepositoryRoot(ctx, dir, nil)
+}
+
+// В пределах одного выделения соседние каталоги с общим .git требуют
+// только одного rev-parse. Вложенный репозиторий получит собственный ключ.
+func cachedRepositoryRoot(ctx context.Context, dir string, roots map[string]string) (string, error) {
 	// Не запускаем Git на каждой вкладке вне рабочего дерева. В linked worktree
 	// и подмодулях .git является обычным файлом, а не каталогом.
 	for {
@@ -102,11 +108,18 @@ func repositoryRoot(ctx context.Context, dir string) (string, error) {
 		}
 		dir = filepath.Dir(dir)
 	}
+	if root, ok := roots[dir]; ok {
+		return root, nil
+	}
 	root, err := git(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
 	}
-	return filepath.Clean(root), nil
+	root = filepath.Clean(root)
+	if roots != nil {
+		roots[dir] = root
+	}
+	return root, nil
 }
 
 // Весь репозиторий проверяется единожды. Для индикатора учитываем и

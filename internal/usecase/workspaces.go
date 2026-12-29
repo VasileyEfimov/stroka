@@ -118,6 +118,29 @@ func (w *Workspaces) EntryPath(root, rel string, directory bool) (string, error)
 	}
 	return w.store.FilePath(root, rel)
 }
+
+// FilePaths проверяет весь набор относительно одного активного пространства.
+// Порядок нужен меню Git для сопоставления ответа с исходным выделением.
+func (w *Workspaces) FilePaths(root string, paths []string) ([]string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if root == "" || root != w.root {
+		return nil, errors.New("пространство изменилось, откройте меню заново")
+	}
+	if len(paths) == 0 {
+		return nil, errors.New("выберите файл пространства")
+	}
+	files := make([]string, len(paths))
+	for i, rel := range paths {
+		path, err := w.store.FilePath(root, rel)
+		if err != nil {
+			return nil, err
+		}
+		files[i] = path
+	}
+	return files, nil
+}
+
 func (w *Workspaces) Change(action, path, name string) (domain.Workspace, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

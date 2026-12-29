@@ -43,9 +43,11 @@ import agentManualSource from './agent-manual.md?raw';
 import agentArchitectureSource from './agent-architecture.md?raw';
 import userManualSource from './user-manual.md?raw';
 import { setupWorkspace, belongs, joinWorkspace } from './workspace.js';
+import {writeWorkspaceGit} from './workspace-git.js';
 import { workspaceSearchMarkup, setupWorkspaceSearch, occurrences, fillSearchInput } from './workspace-search.js';
 import {setupCodeNavigation} from './code-navigation.js';
 import './style.css';
+import './scrollbars.css';
 import './popups.css';
 import './code-highlight.css';
 import { codeLanguage, highlightCode } from './code-highlight.js';
@@ -106,6 +108,7 @@ const menus = {
  settings: [[t('Имя агента…'),'agentName',''],[t('Показать вводный ролик'),'showTour',''],[t('Отключить превью'),'disableStartupPreview',''],[t('Анализ кода'),'codeAnalysis',''],[t('Системные логи'),'systemLog',''],[t('Автосохранение каждые 30 секунд'),'autosave30',''],[t('Автосохранение каждую минуту'),'autosave60',''],[t('Без автосохранения'),'autosaveOff',''],[t('Поддержка экранного диктора в терминале'),'terminalReader','']],
  help: [...Object.entries(manuals).map(([id,{title}])=>[title,id,'']), [t('О программе'), 'about', '']],
 };
+if(window.go?.desktop?.Commands&&/^Linux/.test(navigator.platform))document.documentElement.classList.add('webkit-gtk');
 document.querySelector('#app').innerHTML = `
  <header><nav id="main-menu" aria-label="${htmlT('Главное меню')}">${Object.entries(menus).map(([name, items]) => `<details><summary>${menuNames[name]}</summary><div class="menu">${name==='view'?ideZoomMenu:name==='settings'?`<button data-command="preferences"><span>${htmlT('Все настройки…')}</span><kbd>Ctrl+Alt+S</kbd></button>`+languageMenu()+interfaceFontMenu:''}${items.map(([label,command,key])=>`<button data-command="${command}"><span>${label}</span><kbd>${key}</kbd></button>`).join('')}${name === 'view' ? `<details class="theme-menu"><summary>${htmlT('Цветовая схема')}</summary><div class="theme-options">${themeButtons}</div></details>` : ''}</div></details>`).join('')}</nav>
  <div id="markdown-tools" aria-label="${htmlT('Компоненты Markdown')}">${componentGroups.map(([title,items])=>`<details><summary>${title}</summary><div class="menu">${items.map(([kind,label])=>`<button data-component="${kind}">${label}</button>`).join('')}</div></details>`).join('')}</div>
@@ -1504,7 +1507,7 @@ async function command(name, tabId) {
  if(name==='preferences'){
   document.querySelectorAll('nav details').forEach(item=>item.open=false);
   if(!busy&&!document.querySelector('dialog[open]'))return openPreferences({
-   api,applySetting,restart:()=>command('restart'),workspace:()=>currentRoot,agent:agents.agentName,themes,ideZoom,
+   api,applySetting,readPreference,writePreference,restart:()=>command('restart'),workspace:()=>currentRoot,agent:agents.agentName,themes,ideZoom,
    notice:text=>{status.textContent=text;},
   });
   return;
@@ -2043,12 +2046,17 @@ const workspaceSearch=setupWorkspaceSearch({
 // Файловые команды пространства используют общую блокировку и историю вкладок.
 spaceController=setupWorkspace({panel:space,api,switchWorkspace,
  rollbackFile:gitPanel.rollbackFile,branch:gitPanel.accept,notify:gitPanel.notify,read:readDisk,
- async workspaceGit(root,rel,directory,repo,action){
-  const affected=action==='ignore'?allTabs().filter(t=>t.path===joinWorkspace(repo,'.gitignore')):[];
-  if(affected.some(t=>t.text!==t.saved))throw Error(t('Сначала сохраните правки в .gitignore.'));
-  await api().GitWorkspaceRun(root,rel,directory,repo,action);
-  if(affected.length)await reloadGitTabs(affected);
+ async workspaceGit(root,action,targets){
+  // Проверяем все открытые правила до записи в первый репозиторий.
+  const rules=new Map();
+  if(action==='ignore')for(const {root} of targets)rules.set(joinWorkspace(root,'.gitignore'),root);
+  const affected=rules.size?allTabs().filter(tab=>rules.has(tab.path)):[];
+  if(affected.some(tab=>tab.text!==tab.saved))throw Error(t('Сначала сохраните правки в .gitignore.'));
+  const result=await writeWorkspaceGit(api(),root,action,targets);
+  const updated=affected.filter(tab=>result.changed.has(rules.get(tab.path)));
+  if(updated.length)await reloadGitTabs(updated);
   if(!spaceController.projects)await gitPanel.refresh();
+  return result;
  },
  gitChanged:()=>tabBar.querySelectorAll('[role=tab]').forEach(paintTabStatus),
  hasLooseTabs:()=>!!otherSpaces.get('')?.tabs.some(tab=>tab.path||tab.text||tab.virtual),
@@ -2095,7 +2103,7 @@ const splash=document.getElementById('startup-splash');
 const startTour=()=>showStartupTour({readPreference,writePreference});
 if(splash){
  splash.addEventListener('finished',startTour,{once:true});
- splash.dispatchEvent(new Event('ready'));
+ splash.dispatchEvent(new CustomEvent('ready',{detail:t('Включить звук')}));
 }else startTour();
 if(api()?.RestoreWorkspaceSession||api()?.RestoreSession||api()?.Restore||api()?.WorkspaceLast)void restoreStartup();
 else terminal.restore();

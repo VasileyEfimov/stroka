@@ -271,10 +271,15 @@ function fileCard(op,file,finished){
 }
 function preview(head,op,finished){
  if(finished||!head.querySelector('.ac-state.running'))return;
- // Вывод приходит порциями, при замене строки сохраняем фазу блика.
+ // Вывод приходит порциями, при замене строки сохраняем фазу обоих индикаторов.
  head.style.setProperty('--ac-delay',-(performance.now()%1800)+'ms');
  if(op.kind!=='execute')return;
- const tail=(op.output||op.title||'').trimEnd().split(/\r?\n/).slice(-2);
+ // Ищем границу с конца, чтобы на каждом обновлении длинного вывода
+ // не создавать массив всех строк ради двух последних.
+ const output=(op.output||op.title||'').trimEnd();
+ const last=output.lastIndexOf('\n');
+ const start=last>0?output.lastIndexOf('\n',last-1)+1:0;
+ const tail=output.slice(start).split(/\r?\n/);
  if(tail.length===1&&(!op.output||!tail[0]))return;
  const box=el('span','ac-tail');
  for(const line of tail)box.append(el('span','',line));

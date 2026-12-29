@@ -24,6 +24,16 @@ type GitWorkspaceMenu struct {
 	Untracked bool   `json:"untracked"`
 }
 
+// GitWorkspaceGroup хранит номера файлов в исходном выделении (с нуля).
+// Списки независимы, например новый файл можно добавить в Git или игнорировать.
+type GitWorkspaceGroup struct {
+	Root      string `json:"root"`
+	Untracked []int  `json:"untracked"`
+	Added     []int  `json:"added"`
+	Ignore    []int  `json:"ignore"`
+	Modified  []int  `json:"modified"`
+}
+
 // GitLineBase различает пустой файл в HEAD и новый файл без истории.
 type GitLineBase struct {
 	Text   string `json:"text"`

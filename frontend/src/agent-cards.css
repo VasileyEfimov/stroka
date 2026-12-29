@@ -56,17 +56,20 @@
 .ac-duration,.ac-added,.ac-removed,.ac-role{flex:none;font-size:11px;font-variant-numeric:tabular-nums}
 .ac-added,.ac-state.done{color:var(--git-added)}
 .ac-removed,.ac-state.error{color:var(--git-removed-line);font-weight:600}
-.ac-state.running::before{content:"";width:9px;height:9px;border-radius:50%;border:2px solid color-mix(in srgb,var(--c) 22%,transparent);border-top-color:var(--c);animation:agent-spin .95s linear infinite}
+.ac-state.running{contain:paint}
+.ac-state.running::before{content:"";width:9px;height:9px;border-radius:50%;border:2px solid color-mix(in srgb,var(--c) 22%,transparent);border-top-color:var(--c)}
 @keyframes agent-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.ac-state.running::before{animation:none}}
-/* Блик проходит только по подписи выполняемой операции. Вывод и
-   индикатор статуса сохраняют обычную контрастность. */
+/* На широком экране WebKitGTK перерисовывал всю свободную ширину строки.
+   Ограничиваем блик шириной текста, свободное место отдаём отступу.
+   Оба индикатора меняют кадр раз в 100 мс и сохраняют фазу при смене вывода. */
 @media(prefers-reduced-motion:no-preference){
+ .ac-state.running::before{animation:agent-spin .9s steps(9) var(--ac-delay,0ms) infinite}
  @supports (background-clip:text) or (-webkit-background-clip:text){
   .ac-detail:not(.ac-file,.ac-agent)>summary:has(>.ac-state.running)>.ac-name{
+   max-width:max-content;margin-right:auto;contain:paint;
    background:linear-gradient(105deg,var(--muted) 36%,var(--text) 50%,var(--muted) 64%) 100% 0/250% 100%;
    -webkit-background-clip:text;background-clip:text;color:transparent;
-   animation:ac-shimmer 1800ms linear var(--ac-delay,0ms) infinite;
+   animation:ac-shimmer 1800ms steps(18) var(--ac-delay,0ms) infinite;
   }
  }
 }

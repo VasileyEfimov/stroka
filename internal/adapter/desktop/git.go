@@ -77,6 +77,29 @@ func (c *Commands) GitWorkspaceRun(root, rel string, directory bool, repo, actio
 	return c.app.git.RunWorkspace(c.app.gitActionContext(), path, directory, repo, action)
 }
 
+func (c *Commands) gitFiles(root string, paths []string) ([]string, error) {
+	if c.app.git == nil || c.app.workspaces == nil {
+		return nil, c.noGit()
+	}
+	return c.app.workspaces.FilePaths(root, paths)
+}
+
+func (c *Commands) GitWorkspaceFiles(root string, paths []string) ([]domain.GitWorkspaceGroup, error) {
+	files, err := c.gitFiles(root, paths)
+	if err != nil {
+		return nil, err
+	}
+	return c.app.git.WorkspaceFiles(c.app.gitContext(), files)
+}
+
+func (c *Commands) GitWorkspaceFilesRun(root string, paths []string, repo, action string) (int, error) {
+	files, err := c.gitFiles(root, paths)
+	if err != nil {
+		return 0, err
+	}
+	return c.app.git.RunWorkspaceFiles(c.app.gitActionContext(), files, repo, action)
+}
+
 func (c *Commands) GitInfo(file string, full bool) (domain.GitInfo, error) {
 	if c.app.git == nil {
 		return domain.GitInfo{}, c.noGit()

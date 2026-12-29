@@ -5,6 +5,8 @@ import {projectSync} from './git-projects.js';
 import { workspacePicker } from './workspace-picker.js';
 import {fileSelection} from './workspace-selection.js';
 import {workspaceBatch} from './workspace-batch.js';
+import {dropIndicator,dropZone,edgeRow} from './workspace-drop.js';
+import {selectionGitMenu} from './workspace-git.js';
 import { windowTree } from './workspace-list.js';
 import { workspaceMinimap } from './workspace-minimap.js';
 import { transientFolders } from './workspace-transient.js';
@@ -173,7 +175,9 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   document.querySelector('.workspace-picker[aria-expanded=true]:focus,.workspace-context [role=menuitem]:focus')?.blur();
   document.querySelector('.workspace-context[role=menu]')?.remove();
  };
- const clearDrop=()=>panel.querySelectorAll('.workspace-insert,.workspace-drop').forEach(el=>el.classList.remove('workspace-insert','workspace-drop'));
+ const indicator=dropIndicator();
+ const showDrop=(row,zone)=>indicator.show(row,zone,rows.get('').row.textContent,
+  zone.parent?rows.get(zone.parent).depth+1:0);
  let dirty=new Set(),statuses=new Map(),list=null,gitRoots=[],rootMarker=false;
  let minimap=null,mapVisible=true;
  const unsaved=path=>dirty.size>0&&dirty.has(normal(joinWorkspace(state.root,path)));
@@ -355,7 +359,7 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   return Array.from(selection.paths,path=>rows.get(path).node);
  }
  function endDrag(){
-  dragged=null;draggedNodes=[];clearDrop();
+  dragged=null;draggedNodes=[];indicator.clear();
  }
  function clearClipboard(){
   rows.get(clipboard?.node.path)?.row?.classList.remove('workspace-cut');
@@ -543,37 +547,31 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   await reveal(parent);
  }
  const batch=workspaceBatch({api,root:()=>state.root,apply,inspect,reveal,absolute,checkDestination,prepareFileChanges,clearClipboard,choose,confirm});
- let externalRow=null;
  function clearExternalDrop(){
-  externalRow?.classList.remove('workspace-drop');
-  externalRow=null;
+  // Внутренний URI тоже проходит через захват на window до ondrop строки.
+  if(!dragged)indicator.clear();
  }
- function externalDrop(el,paths){
+ function externalDrop(el,paths,clientY){
   if(!state||working||dragged||stopped||!el||!panel.contains(el)||panel.hidden||
      !el.closest('.workspace-tree,.workspace-root')||el.closest('.git-missing')){
    clearExternalDrop();return false;
   }
-  const row=el.closest('[data-path]');
-  const node=rows.get(row?.dataset.path)?.node;
-  if(node?.blocked||trash(node)||inTrash(node)){clearExternalDrop();return false;}
-  const parent=target(node);
+  const row=el.closest('[data-path]')||edgeRow(el.closest('.workspace-tree'),clientY)||rows.get('').row;
+  const entry=rows.get(row.dataset.path),node=entry?.node;
+  if(node?.blocked||inTrash(node)){clearExternalDrop();return false;}
+  const zone=dropZone(row,entry,clientY);
+  const parent=zone.parent;
+  if(trash(rows.get(parent)?.node)){clearExternalDrop();return false;}
   if(paths){
    // GTK также может сообщить URI исходника при внутреннем жесте.
    // Сам перенос дерева обрабатывает dragstart/drop по относительным путям.
    const sources=[...new Set(paths.filter(path=>path&&!belongs(state.root,path)))];
    if(sources.length)operation(()=>batch.importFiles(sources,parent));
-  }else{
-   const next=rows.get(parent)?.row||row;
-   if(next!==externalRow){
-    clearExternalDrop();
-    externalRow=next;
-    externalRow?.classList.add('workspace-drop');
-   }
-  }
+  }else showDrop(row,zone);
   return true;
  }
  panel.addEventListener('dragleave',event=>{
-  if(!panel.contains(event.relatedTarget))clearExternalDrop();
+  if(!panel.contains(event.relatedTarget))indicator.clear();
  });
  async function selectDestination(node,files=[node]){
   const choices=[['',t('Корень пространства')]];
@@ -624,14 +622,17 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   }
   inspect(node.path);clearClipboard();await finish();
  }
- async function runGit(rel,directory,repo,action){
-  await workspaceGit(state.root,rel,directory,repo,action);
-  if(action==='init'||action==='ignore')await reloadTree();
-  if(projects)inspect(rel);
+ async function runGit(action,targets,selected){
+  const {done,changed,error}=await workspaceGit(state.root,action,targets);
+  if(changed.size&&(action==='init'||action==='ignore'))await reloadTree();
+  if(projects&&selected)projects.request([...changed]);
+  else if(projects)inspect(targets[0].rel);
   else void refreshGit();
+  if(error)throw Error(error);
+  if(selected){message(t('Обработано файлов: {0} из {1}.',done,selected));return;}
   const result={init:t('Создан локальный репозиторий Git'),add:t('Индекс Git обновлён'),
    ignore:t('Правило добавлено в .gitignore'),unstageNew:t('Новые файлы убраны из индекса Git')};
-  message(result[action]+' · '+(rel||state.root));
+  message(result[action]+' · '+(targets[0].rel||state.root));
  }
  function context(event,node,onlySpaces=false){
   event.preventDefault();event.stopPropagation();closeMenu();
@@ -656,15 +657,21 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   const divide=()=>{if(popup.childElementCount)popup.append(element('hr'));};
   // Пока Git проверяет выбранный узел, остальные команды уже доступны.
   // Ответ от закрытого меню не должен попасть в меню другого пути.
-  async function gitGroup(directory){
-   if(!api()?.GitWorkspaceMenu)return;
+  async function gitGroup(directory,paths){
+   const bridge=api();
+   if(!(paths?bridge?.GitWorkspaceFiles:bridge?.GitWorkspaceMenu))return;
    const rel=node?.path||'',group=element('div','workspace-git');
    group.setAttribute('role','group');group.setAttribute('aria-label','Git');popup.append(group);
    try{
-    const info=await api().GitWorkspaceMenu(owner.root,rel,directory);
+    const info=paths?await bridge.GitWorkspaceFiles(owner.root,paths)
+     :await bridge.GitWorkspaceMenu(owner.root,rel,directory);
     if(!popup.isConnected||state!==owner)return;
-    const item=(label,action)=>add(label,()=>runGit(rel,directory,info.root,action),'',group);
-    if(directory&&info.init)item(t('Создать Git репозиторий'),'init');
+    const item=(label,action)=>add(label,()=>runGit(action,[{root:info.root,rel,directory}]),'',group);
+    if(paths){
+     selectionGitMenu(info||[],paths,(label,task)=>add(label,task,'',group),
+      (action,targets)=>runGit(action,targets,paths.length),
+      (repo,selected)=>rollbackFile(selected.map(path=>joinWorkspace(owner.root,path)),repo));
+    }else if(directory&&info.init)item(t('Создать Git репозиторий'),'init');
     else if(info.root){
      if(directory)item(t('Добавить файлы в Git'),'add');
      else if(info.untracked)item(t('Добавить в Git'),'add');
@@ -684,6 +691,7 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   if(files.length>1){
    add(t('Переместить'),()=>selectDestination(node,files));
    add(t('Удалить'),()=>remove(node,files),removeKey);
+   if(!inTrash(node))void gitGroup(false,files.map(file=>file.path));
   }else if(!onlySpaces&&state){
    if(!node||node.directory&&!trash(node)&&!inTrash(node)){
     const parent=node?.path||'';
@@ -794,32 +802,35 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
    dragged=node;
   };
   row.ondragend=endDrag;
-  if(node&&!node.directory)return;
   row.ondragover=e=>{
    if(!dragged)return;
-   e.stopPropagation();clearDrop();
-   if(inside(path,dragged.path)||inTrash(node))return;
+   e.stopPropagation();
    const copy=dragCopy(e);
    const reorder=managed()&&node&&dragged.directory&&!copy&&!dragged.path.includes('/')&&!path.includes('/')&&path!=='Общее';
-   if(trash(node)&&inTrash(dragged)||copy&&(trash(node)||inTrash(dragged)))return;
-   e.preventDefault();row.classList.add(reorder?'workspace-insert':'workspace-drop');
+   const zone=reorder?{parent:path,reorder:true}:dropZone(row,rows.get(path),e.clientY);
+   const toTrash=!reorder&&trash(rows.get(zone.parent)?.node);
+   if(inside(zone.parent,dragged.path)||inTrash(node)||copy&&inTrash(dragged)||
+      toTrash&&(zone.top!==undefined||copy||inTrash(dragged))){
+    indicator.clear();return;
+   }
+   e.preventDefault();showDrop(row,zone);
    // Системе разрешено только копирование файла. Внутреннюю операцию
    // выбирает само дерево по состоянию Ctrl/Option.
    if(e.dataTransfer)e.dataTransfer.dropEffect=copy||e.dataTransfer.effectAllowed==='copy'?'copy':'move';
   };
-  row.ondragleave=()=>row.classList.remove('workspace-drop','workspace-insert');
+  row.ondragleave=e=>{if(!row.contains(e?.relatedTarget||null))indicator.clear(row);};
   row.ondrop=e=>{
    // В WebView2 Wails получает внешние File на этапе всплытия до window.
    if(!dragged)return;
    e.preventDefault();e.stopPropagation();
    const source=dragged,files=draggedNodes,copy=dragCopy(e);
-   const reorder=row.classList.contains('workspace-insert'),accepted=reorder||row.classList.contains('workspace-drop');
-   endDrag();if(!source||!accepted)return;
+   const zone=indicator.at(row);
+   endDrag();if(!zone)return;
    operation(async()=>{
-    if(reorder)apply(await api().WorkspaceChange('reorder',source.path,path));
-    else if(trash(node))await remove(source,files);
-    else if(files.length>1)await batch.relocate(files,path,copy);
-    else await relocate(source,path,copy);
+    if(zone.reorder)apply(await api().WorkspaceChange('reorder',source.path,path));
+    else if(trash(rows.get(zone.parent)?.node))await remove(source,files);
+    else if(files.length>1)await batch.relocate(files,zone.parent,copy);
+    else await relocate(source,zone.parent,copy);
    });
   };
  }
@@ -827,20 +838,22 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   const n=rows.get(selected)?.node;
   return operation(()=>create(!n||n.blocked||trash(n)||inTrash(n)?'':target(n),kind));
  }
- function render(refresh=true,reset=false){
-  const mapFocused=!reset&&minimap?.focused();
-  minimap?.dispose();minimap=null;
-  list?.dispose();list=null;
-  const old=!reset&&panel.querySelector('.workspace-tree');
-  const focus=!reset&&panel.contains(document.activeElement)?document.activeElement.dataset.path:undefined;
-  const scroll=[old?.scrollTop||0,old?.scrollLeft||0];
-  rows=new Map();panel.replaceChildren();
-  const header=element('div','panel-title',t('Пространство'));panel.append(header);
-  function tool(parent,icon,label,action){
-   const b=element('button','workspace-tool');b.dataset.icon=icon;b.dataset.hint=label;b.setAttribute('aria-label',label);
-   b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[icon]+'"/></svg>';
-   b.onclick=action;parent.append(b);
+ function tool(parent,icon,label,action){
+  const b=element('button','workspace-tool');b.dataset.icon=icon;b.dataset.hint=label;b.setAttribute('aria-label',label);
+  b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[icon]+'"/></svg>';
+  b.onclick=action;parent.append(b);
+ }
+ function renderControls(){
+  // Статус удалённого файла может прийти, пока открыт выбор пространства.
+  // Обновляем дерево ниже списка, сохраняя фокус и прокрутку самого списка.
+  const picker=panel.querySelector('#workspace-switch[aria-expanded=true]');
+  if(picker&&picker.value===(state?.root||'')){
+   const controls=picker.parentElement;
+   while(controls.nextElementSibling)controls.nextElementSibling.remove();
+   return;
   }
+  panel.replaceChildren();
+  const header=element('div','panel-title',t('Пространство'));panel.append(header);
   tool(header,'add',t('Открыть папку…'),()=>operation(attach));
   tool(header,'more',t('Управление пространствами'),e=>context(e,null,true));
   const controls=element('div','workspace-controls');
@@ -860,6 +873,16 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
    }),path=>operation(()=>forget(path)));
    controls.append(picker);panel.append(controls);
   }
+ }
+ function render(refresh=true,reset=false){
+  indicator.clear();
+  const mapFocused=!reset&&minimap?.focused();
+  minimap?.dispose();minimap=null;
+  list?.dispose();list=null;
+  const old=!reset&&panel.querySelector('.workspace-tree');
+  const focus=!reset&&panel.contains(document.activeElement)?document.activeElement.dataset.path:undefined;
+  const scroll=[old?.scrollTop||0,old?.scrollLeft||0];
+  rows=new Map();renderControls();
   if(!state){
    const hint=element('div','workspace-root',t('Пространство не выбрано.'));hint.tabIndex=0;panel.append(hint);
    for(const [label,action] of [[t('Открыть папку…'),attach],[t('Создать пространство'),createWorkspace]]){
@@ -886,9 +909,10 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   tree.oncontextmenu=e=>context(e,null);
   const blank=e=>e.target===tree||e.target.classList.contains('workspace-list');
   tree.onclick=e=>{if(blank(e))select('');};
-  tree.ondragover=e=>{if(blank(e))root.ondragover(e);};
-  tree.ondragleave=e=>{if(blank(e))root.ondragleave(e);};
-  tree.ondrop=e=>{if(blank(e)&&dragged)root.ondrop(e);};
+  const blankTarget=e=>edgeRow(tree,e.clientY)||root;
+  tree.ondragover=e=>{if(blank(e)&&dragged)blankTarget(e).ondragover?.(e);};
+  tree.ondragleave=e=>{if(blank(e))indicator.clear();};
+  tree.ondrop=e=>{if(blank(e)&&dragged)blankTarget(e).ondrop?.(e);};
   gitRoots=[''];rootMarker=false;
   const expanded=node=>state.plain?!!node.expanded:!closed.has(node.path);
   function index(nodes,depth,visible){
@@ -988,17 +1012,21 @@ export function setupWorkspace({panel,api,run,open,gitChanged,branch,read,notify
   // Небольшие деревья используют нативные details. В больших собираем
   // порядок только раскрытых узлов, не создавая SVG и обработчики за экраном.
   const items=rows.size+statuses.size>300?[]:null;
-  function append(nodes,parent,path,depth){
+  function append(nodes,parent,path,depth,afterParent){
    for(const node of nodes||[]){
     const entry=rows.get(node.path);
+    // У нижней границы последнего потомка уровень задаёт следующий
+    // сосед предка. Прокрутка может убрать обоих предков из DOM.
+    const after=node===nodes.at(-1)&&!missing.has(path)?afterParent:path;
+    if(after!==path)entry.afterParent=after;
     if(items){
      items.push(entry);
-     if(node.directory&&expanded(node))append(node.children,null,node.path,depth+1);
+     if(node.directory&&expanded(node))append(node.children,null,node.path,depth+1,after);
     }else{
      const el=createRow(entry);parent.append(el);
      if(node.directory){
       const group=element('div');el.append(group);
-      append(node.children,group,node.path,depth+1);
+      append(node.children,group,node.path,depth+1,after);
      }
     }
    }

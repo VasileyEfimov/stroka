@@ -16,6 +16,8 @@ type GitClient interface {
 	LogCommit(context.Context, string, string) (domain.GitLogDetail, error)
 	LogPatch(context.Context, string, string, domain.GitLogFile) (string, error)
 	WorkspaceMenu(context.Context, string, bool) (domain.GitWorkspaceMenu, error)
+	WorkspaceFiles(context.Context, []string) ([]domain.GitWorkspaceGroup, error)
+	RunWorkspaceFiles(context.Context, []string, string, string) (int, error)
 	RunWorkspace(context.Context, string, bool, string, string) error
 	Blame(context.Context, string, string) ([]domain.GitAttribution, error)
 	FileVersion(context.Context, string, string, int) (string, error)
@@ -43,14 +45,33 @@ func (g *Git) WorkspaceMenu(ctx context.Context, path string, directory bool) (d
 	return g.client.WorkspaceMenu(ctx, path, directory)
 }
 
+func (g *Git) WorkspaceFiles(ctx context.Context, paths []string) ([]domain.GitWorkspaceGroup, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return g.client.WorkspaceFiles(ctx, paths)
+}
+
 func (g *Git) RunWorkspace(ctx context.Context, path string, directory bool, repo, action string) error {
+	_, err := g.writeWorkspace(ctx, func(ctx context.Context) (int, error) {
+		return 0, g.client.RunWorkspace(ctx, path, directory, repo, action)
+	})
+	return err
+}
+
+func (g *Git) RunWorkspaceFiles(ctx context.Context, paths []string, repo, action string) (int, error) {
+	return g.writeWorkspace(ctx, func(ctx context.Context) (int, error) {
+		return g.client.RunWorkspaceFiles(ctx, paths, repo, action)
+	})
+}
+
+func (g *Git) writeWorkspace(ctx context.Context, run func(context.Context) (int, error)) (int, error) {
 	if !g.mu.TryLock() {
-		return errors.New("другая операция Git ещё выполняется")
+		return 0, errors.New("другая операция Git ещё выполняется")
 	}
 	defer g.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	return g.client.RunWorkspace(ctx, path, directory, repo, action)
+	return run(ctx)
 }
 
 func (g *Git) Inspect(ctx context.Context, file string, full bool) (domain.GitInfo, error) {

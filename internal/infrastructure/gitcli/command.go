@@ -74,7 +74,13 @@ func runGit(ctx context.Context, dir, input, protocols string, args ...string) (
 }
 
 func runGitOutput(ctx context.Context, dir, input, protocols string, stream io.Writer, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-pager", "--literal-pathspecs", "-c", "color.ui=false", "-c", "core.fsmonitor=false"}, args...)...)
+	options := []string{"--no-pager", "-c", "color.ui=false", "-c", "core.fsmonitor=false"}
+	// check-ignore отвергает --literal-pathspecs. Передаём ему только
+	// имена с префиксом ./ через --stdin -z, без разбора магии pathspec.
+	if len(args) == 0 || args[0] != "check-ignore" {
+		options = append(options, "--literal-pathspecs")
+	}
+	cmd := exec.CommandContext(ctx, "git", append(options, args...)...)
 	cmd.Dir = dir
 	// Запуск из чужого репозитория не должен подменять корень, индекс или параметры.
 	for _, kv := range os.Environ() {

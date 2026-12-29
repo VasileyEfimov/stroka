@@ -335,7 +335,11 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFiles,r
    }
   }
  }
+ // Пока открыт чат, в конце ленты есть только один поток основного ответа.
+ // После замены ленты она уже содержит весь текст, включая отложенную часть.
+ let pendingDraw;
  function renderChat(){
+  pendingDraw=null;
   const root=current.root;
   q('.agent-select b').textContent=names[agent];
   const project=q('.agent-project');
@@ -353,8 +357,8 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFiles,r
    note.textContent=t('Клиент может читать и менять файлы проекта, выполнять команды и отправлять данные провайдеру в рамках своих настроек. Работайте с доверенным проектом.')+
     (agent==='deepseek'?' '+t('Для DeepSeek подключите провайдера через /connect в OpenCode.'):'');
    log.append(note);
+   log.scrollTop=log.scrollHeight;
   }
-  log.scrollTop=log.scrollHeight;
   controls.files(current);controls.renderOptions(current);renderQueue(current);status();
  }
  function display(open,focus=true){
@@ -365,6 +369,7 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFiles,r
   toggle.setAttribute('aria-expanded',String(open));
   current=null;
   if(!open){
+   pendingDraw=null;
    if(space)writePreference('stroka.agent-visible:'+space,'false');
    aside(null);children(null);
    q('.agent-link input').value='';
@@ -509,32 +514,17 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFiles,r
   }
   return item;
  }
- function draw(s,item){
+ function draw(s,item,from){
   if(current!==s||s.history.at(-1)!==item)return;
+  pendingDraw=null;
   const scroll=log.scrollHeight-log.scrollTop-log.clientHeight<45;
-  renderResponse(log.lastElementChild.lastElementChild,item,bubble);
-  replies.update();
-  if(scroll)log.scrollTop=log.scrollHeight;
- }
- function operation(s,event){
-  const item=s.history.at(-1);
-  if(!item||item.kind!=='answer')return;
-  recordOperation(item,event);
-  if(s!==current||item.frame)return;
-  item.frame=requestAnimationFrame(()=>{
-   item.frame=null;
-   if(!item.finished)draw(s,item);
-  });
- }
- function answer(s,text,outcome){
-  const item=s.history.at(-1);
-  clearTimeout(item.replyTimer);
-  item.text=outcome?text:item.text+text;
-  if(outcome){item.outcome=outcome;item.finished=true;draw(s,item);return;}
-  if(current===s){
-   const scroll=log.scrollHeight-log.scrollTop-log.clientHeight<45;
-   const body=log.lastElementChild.lastElementChild;
-   body.lastElementChild.append(text);
+  const body=log.lastElementChild.lastElementChild;
+  if(from===undefined){
+   clearTimeout(item.replyTimer);
+   renderResponse(body,item,bubble);
+   replies.update();
+  }else{
+   body.lastElementChild.append(item.text.slice(from));
    // При паузе в потоке запрос может ещё ждать уточнения. Не ждём
    // завершения хода и не запускаем Markdown-парсер на каждый токен.
    if(/[?？]/.test(item.text.slice(-4200))){
@@ -542,8 +532,37 @@ export function setupAgents({api,clients,workspace,directory,file,draggedFiles,r
      if(!item.finished&&s===current)draw(s,item);
     },220);
    }
-   if(scroll)log.scrollTop=log.scrollHeight;
   }
+  if(scroll)log.scrollTop=log.scrollHeight;
+ }
+ function scheduleDraw(s,item,from){
+  if(s!==current)return;
+  // Текст уже записан в историю. За кадр дописываем хвост одним узлом
+  // и один раз проверяем прокрутку. Операция требует разметки всего ответа.
+  if(pendingDraw){
+   if(from===undefined)pendingDraw.from=undefined;
+   return;
+  }
+  const frame=pendingDraw={from};
+  requestAnimationFrame(()=>{
+   if(pendingDraw===frame)draw(s,item,frame.from);
+  });
+ }
+ function operation(s,event){
+  const item=s.history.at(-1);
+  if(!item||item.kind!=='answer')return;
+  recordOperation(item,event);
+  scheduleDraw(s,item);
+ }
+ function answer(s,text,outcome){
+  const item=s.history.at(-1);
+  clearTimeout(item.replyTimer);
+  const from=item.text.length;
+  item.text=outcome?text:item.text+text;
+  if(outcome){item.outcome=outcome;item.finished=true;draw(s,item);return;}
+  // Первый фрагмент показываем сразу, пока нет ожидающих операций.
+  if(!from&&!pendingDraw)draw(s,item,from);
+  else scheduleDraw(s,item,from);
  }
  function backgroundUpdate(s,event){
   const active=s.chat===event.chat;

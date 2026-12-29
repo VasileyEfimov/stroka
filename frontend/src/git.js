@@ -623,17 +623,24 @@ export function setupGit({api,terminal,beforeShow,projects,busy,execute,dirty,no
    actions(label,()=>run(info,'rollback',{file:source,paths,token,confirm:true}),{danger:true});
   }catch(e){if(key===view)error(e);}
  }
- async function rollbackFile(source){
+ async function rollbackFile(files,repo){
   if(working||popup.open)return;
+  const sources=Array.isArray(files)?files:[files],source=sources[0];
   screen('Git');popup.append(hint(t('Проверка файла…')));
   const key=view;
   try{
    const info=await api().GitInfo(source,false);
    if(key!==view)return;
    if(!info?.root||!info.head)throw Error(t('Для файла нет версии в HEAD.'));
-   const path=source.slice(info.root.length).replace(/^[\\/]/,'').replaceAll('\\','/');
+   const windows=/^(?:[A-Za-z]:\\|\\\\)/.test(info.root);
+   const normalize=path=>windows?path.replaceAll('\\','/'):path;
+   const prefix=normalize(info.root).replace(/\/$/,'')+'/';
+   if(repo&&info.root!==repo||sources.some(path=>!normalize(path).startsWith(prefix))){
+    throw Error(t('Репозиторий изменился. Откройте окно заново.'));
+   }
+   const paths=sources.map(path=>normalize(path).slice(prefix.length));
    popup.replaceChildren();
-   await confirmRollback(info,[path],source,t('Отменить изменения'));
+   await confirmRollback(info,paths,source,t('Отменить изменения'));
   }catch(e){if(key===view){screen('Git');error(e);}}
   if(key===view)popup.append(button(t('Закрыть'),close));
  }

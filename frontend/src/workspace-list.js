@@ -1,6 +1,7 @@
 // Высота совпадает с обычной строкой дерева (18 px текста и 5 px отступов).
 // Индекс содержит все раскрытые пути, DOM — экран и запас с обеих сторон.
 export const treeRowHeight=23;
+export const treeIndent=19;
 export function windowTree(tree,items,create,retain,scrollTop){
  const height=treeRowHeight,buffer=10;
  const canvas=document.createElement('div');
@@ -21,7 +22,7 @@ export function windowTree(tree,items,create,retain,scrollTop){
    if(!mounted.has(i)){
     const entry=items[i],el=create(entry);
     el.dataset.index=i;el.style.top=i*height+'px';
-    el.style.setProperty('--indent',entry.depth*19+'px');
+    el.style.setProperty('--indent',entry.depth*treeIndent+'px');
     canvas.insertBefore(el,next?next.nextElementSibling:canvas.firstElementChild);
     mounted.set(i,el);
    }

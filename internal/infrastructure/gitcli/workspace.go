@@ -152,7 +152,7 @@ func (Local) RunWorkspace(ctx context.Context, path string, directory bool, repo
 		if directory {
 			return errors.New("выберите файл для .gitignore")
 		}
-		return appendIgnore(repo, rel)
+		_, err = appendIgnoreFiles(ctx, repo, []string{rel})
 	default:
 		return errors.New("недопустимая операция Git в пространстве")
 	}

@@ -6,8 +6,8 @@ export function setupFileDrop(workspace,agents){
   workspace.clearExternalDrop();
   agents.clearDrop();
  }
- function route(target,paths){
-  const tree=workspace.externalDrop(target,paths);
+ function route(target,paths,clientY){
+  const tree=workspace.externalDrop(target,paths,clientY);
   const agent=agents.externalDrop(target,paths);
   return tree||agent;
  }
@@ -18,7 +18,7 @@ export function setupFileDrop(workspace,agents){
   if(!data?.types?.includes('Files')&&!data?.types?.includes('text/uri-list')&&!data?.files?.length)return;
   event.preventDefault();
   if(event.type==='drop'){clear();return;}
-  data.dropEffect=route(event.target)?'copy':'none';
+  data.dropEffect=route(event.target,undefined,event.clientY)?'copy':'none';
  }
  for(const type of ['dragenter','dragover','drop'])window.addEventListener(type,guard,true);
  window.addEventListener('dragend',clear);
@@ -28,6 +28,6 @@ export function setupFileDrop(workspace,agents){
   // У GTK обе координаты в единицах окна, у WebView2 и WKWebView в CSS.
   // Высота окна включает меню, поэтому берём отношение ширин.
   const scale=/^Linux/.test(navigator.platform)&&window.outerWidth>0?window.innerWidth/window.outerWidth:1;
-  route(document.elementFromPoint?.(x*scale,y*scale),paths);
+  route(document.elementFromPoint?.(x*scale,y*scale),paths,y*scale);
  },false);
 }
