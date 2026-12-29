@@ -12,27 +12,35 @@ import (
 )
 
 const workspaceFlag = "--workspace"
+const restartWorkspaceFlag = "--restart-workspace"
 
 // Явный корень принадлежит только этому запуску. Передача через общую
 // настройку последнего пространства создала бы гонку между двумя окнами.
 func (a *App) ConfigureWorkspaceWindow(args []string) {
-	if len(args) == 2 && args[0] == workspaceFlag {
+	if len(args) == 2 && (args[0] == workspaceFlag || args[0] == restartWorkspaceFlag) {
 		a.initialWorkspace = args[1]
+		a.secondaryWindow = args[0] == workspaceFlag
 	}
 	a.openWindow = launchWorkspace
 }
 
-func launchWorkspace(root string) error {
+func workspaceWindowArgs(root string, primary bool) []string {
+	if primary {
+		if root == "" {
+			return nil
+		}
+		return []string{restartWorkspaceFlag, root}
+	}
+	return []string{workspaceFlag, root}
+}
+
+func launchWorkspace(root string, primary bool) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	// Команда фиксирована, весь путь передаётся одним аргументом без оболочки.
-	var args []string
-	if root != "" {
-		args = []string{workspaceFlag, root}
-	}
-	cmd := exec.Command(executable, args...)
+	cmd := exec.Command(executable, workspaceWindowArgs(root, primary)...)
 	if err = cmd.Start(); err != nil {
 		return err
 	}
@@ -78,13 +86,17 @@ func (c *Commands) WorkspacePrepareWindow(path string, create bool) (domain.Work
 }
 
 func (c *Commands) WorkspaceOpenWindow(root string) error {
+	return c.openWorkspaceWindow(root, false)
+}
+
+func (c *Commands) openWorkspaceWindow(root string, primary bool) error {
 	if err := c.checkWorkspace(root); err != nil {
 		return err
 	}
 	if c.app.openWindow == nil {
 		return errors.New(c.app.t("запуск нового окна недоступен"))
 	}
-	if err := c.app.openWindow(root); err != nil {
+	if err := c.app.openWindow(root, primary); err != nil {
 		return fmt.Errorf("%s: %w", c.app.t("не удалось открыть новое окно"), err)
 	}
 	return nil
@@ -97,7 +109,7 @@ func (c *Commands) Restart(root string) error {
 }
 
 func (c *Commands) restart(root string, quit func()) error {
-	if !c.app.quitting.CompareAndSwap(false, true) {
+	if !c.app.beginQuit() {
 		return nil
 	}
 	if err := c.startReplacement(root); err != nil {
@@ -113,10 +125,10 @@ func (c *Commands) startReplacement(root string) error {
 		if c.app.workspaces == nil || !c.app.workspaces.Current(root) {
 			return errors.New(c.app.t("пространство изменилось"))
 		}
-		return c.WorkspaceOpenWindow(root)
+		return c.openWorkspaceWindow(root, !c.app.secondaryWindow)
 	}
 	if c.app.openWindow == nil {
 		return errors.New(c.app.t("запуск нового окна недоступен"))
 	}
-	return c.app.openWindow("")
+	return c.app.openWindow("", !c.app.secondaryWindow)
 }

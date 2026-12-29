@@ -15,6 +15,7 @@ func InstallSheetButtons(embed.FS, bool, func(string), func(string, float64, uin
 func AgentBell() bool { return false }
 
 // Вне GTK оформление системного меню задаёт ОС.
+func PrepareStartupWindow()      {}
 func StartupFrame()              {}
 func InstallContextMenuFilter()  {}
 func SetLightPopups(bool)        {}

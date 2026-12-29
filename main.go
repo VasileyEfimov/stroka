@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"stroka/internal/adapter/desktop"
+	"stroka/internal/domain"
 	"stroka/internal/infrastructure/acp"
 	"stroka/internal/infrastructure/dbnative"
 	"stroka/internal/infrastructure/fileclip"
@@ -77,6 +78,9 @@ func main() {
 	language := files.Language{Directory: filepath.Join(configDir, "stroka")}
 	app.ConfigureLanguage(language.Load(), locale.System(), language.Store)
 	app.ConfigureWorkspaceWindow(os.Args[1:])
+	windowProfile := files.WindowProfile{Directory: filepath.Join(configDir, "stroka")}
+	window := windowProfile.Load()
+	windowMode := app.ConfigureWindowState(window, windowProfile.Store)
 	app.ConfigureGit(usecase.NewGit(gitcli.Local{}))
 	app.ConfigureSheets(usecase.NewCommandSheets(files.SheetProfile{Directory: filepath.Join(configDir, "stroka")}), func(visible bool, open func(string), hint func(string, float64, uint)) bool {
 		return windoweffects.InstallSheetButtons(sheetIcons, visible, open, hint)
@@ -119,21 +123,25 @@ func main() {
 	// После загрузки страницы возвращаем прозрачность для эффектов окна.
 	background := &options.RGBA{}
 	if runtime.GOOS == "linux" {
-		background = &options.RGBA{R: 80, G: 81, B: 85, A: 255}
+		background = &options.RGBA{R: 0x10, G: 0x12, B: 0x15, A: 255}
 	}
+	windoweffects.PrepareStartupWindow()
 	// Сохраняем прежнюю политику GPU при добавлении Linux-иконки.
 	err = wails.Run(&options.App{
 		DragAndDrop:      &options.DragAndDrop{EnableFileDrop: true},
 		Title:            "Stroka",
 		BackgroundColour: background,
 		Windows:          &windows.Options{WebviewIsTransparent: true, WindowIsTranslucent: true},
-		Mac:              &mac.Options{WebviewIsTransparent: true, WindowIsTranslucent: true},
+		Mac: &mac.Options{
+			WebviewIsTransparent: true, WindowIsTranslucent: true,
+			Preferences: &mac.Preferences{EnableAutoplayWithoutUserAction: mac.Enabled},
+		},
 		StartHidden:      true,
-		WindowStartState: options.Maximised,
-		Width:            1100,
-		Height:           760,
-		MinWidth:         640,
-		MinHeight:        420,
+		WindowStartState: windowMode,
+		Width:            window.Width,
+		Height:           window.Height,
+		MinWidth:         domain.MinWindowWidth,
+		MinHeight:        domain.MinWindowHeight,
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        func(ctx context.Context) { app.Startup(ctx, windoweffects.StartupFrame) },
 		OnDomReady: func(ctx context.Context) {

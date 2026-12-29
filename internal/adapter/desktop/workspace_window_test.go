@@ -37,7 +37,13 @@ func TestWorkspaceWindowCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	var target string
-	parent.openWindow = func(root string) error { target = root; return nil }
+	parent.openWindow = func(root string, primary bool) error {
+		if primary {
+			t.Fatal("второму окну передано управление настройками главного")
+		}
+		target = root
+		return nil
+	}
 	path := filepath.Join(t.TempDir(), "Новый проект")
 	entry, err := c.WorkspacePrepareWindow(path, true)
 	if err != nil || entry.Plain || entry.Root != path {
@@ -111,7 +117,7 @@ func TestWorkspaceWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	var target string
-	parent.openWindow = func(root string) error { target = root; return nil }
+	parent.openWindow = func(root string, _ bool) error { target = root; return nil }
 	for _, root := range []string{"", "..", t.TempDir(), managed.Root + string(os.PathSeparator) + ".."} {
 		if c.WorkspaceOpenWindow(root) == nil || target != "" {
 			t.Fatal("допущен посторонний путь", root)
@@ -143,7 +149,7 @@ func TestWorkspaceWindow(t *testing.T) {
 	if root, e := windowApp(dir, workspaceFlag, target).Commands().WorkspaceLast(); e != nil || root != plain.Root {
 		t.Fatal(root, e)
 	}
-	parent.openWindow = func(string) error { return errors.New("ошибка запуска") }
+	parent.openWindow = func(string, bool) error { return errors.New("ошибка запуска") }
 	if c.WorkspaceOpenWindow(plain.Root) == nil {
 		t.Fatal("потеряна ошибка запуска")
 	}
@@ -232,10 +238,10 @@ func TestRestartWindow(t *testing.T) {
 	root := state.Root
 	var starts, quits int
 	quit := func() { quits++ }
-	a.openWindow = func(path string) error {
+	a.openWindow = func(path string, primary bool) error {
 		starts++
-		if path != root {
-			t.Fatal(path)
+		if path != root || !primary {
+			t.Fatal(path, primary)
 		}
 		if starts == 1 {
 			return os.ErrPermission
@@ -257,9 +263,9 @@ func TestRestartWindow(t *testing.T) {
 		t.Fatal(starts, quits)
 	}
 	empty := windowApp(t.TempDir())
-	empty.openWindow = func(path string) error {
-		if path != "" {
-			t.Fatal(path)
+	empty.openWindow = func(path string, primary bool) error {
+		if path != "" || !primary {
+			t.Fatal(path, primary)
 		}
 		return nil
 	}

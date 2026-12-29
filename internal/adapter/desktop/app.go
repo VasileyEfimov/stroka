@@ -36,7 +36,9 @@ type App struct {
 	diagnostics        *diagnostics.Monitor
 	memory             *usecase.MemoryBudget
 	initialWorkspace   string
-	openWindow         func(string) error
+	secondaryWindow    bool
+	openWindow         func(root string, primary bool) error
+	saveWindow         func()
 	projects           ProjectObserver
 	codeIndex          *codeindex.Manager
 	git                *usecase.Git
@@ -146,7 +148,7 @@ func (a *App) BeforeClose(ctx context.Context) bool {
 	runtime.EventsEmit(ctx, "command", "close")
 	return true
 }
-func (a *App) quit() { a.quitting.Store(true); runtime.Quit(a.ctx) }
+func (a *App) quit() { runtime.Quit(a.ctx) }
 
 // Нативное меню вызывает те же команды, что и кнопки интерфейса.
 func (a *App) Menu() *menu.Menu {
@@ -314,7 +316,11 @@ func (c *Commands) Autosave(path, text, before, format string) error {
 	}
 	return nil
 }
-func (c *Commands) Quit() { c.app.quit() }
+func (c *Commands) Quit() {
+	if c.app.beginQuit() {
+		c.app.quit()
+	}
+}
 
 func (c *Commands) Restore() (*domain.Document, error) { return c.app.session.Restore() }
 func (c *Commands) Remember(path string) error         { return c.app.session.Remember(path) }

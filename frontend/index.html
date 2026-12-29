@@ -1,19 +1,23 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: http://wails.localhost wails:; object-src 'none'; base-uri 'none'"><title>Stroka</title>
+<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: http://wails.localhost wails:; object-src 'none'; base-uri 'none'"><title>Stroka</title>
 <style>
+ /* Не даём системным полосам прокрутки WebKit появляться поверх видео.
+    Размеры редактора и фокус сохраняются при восстановлении сеанса. */
+ body:has(>#startup-splash:not(.leaving)) #app * {scrollbar-width:none}
  #startup-splash {
   position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;
   margin:0;padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none;
-  background:#505155;
+  background:#101215;
+  /* WebKitGTK при программной отрисовке повторял размытие тени на каждом кадре. */
+  background-image:radial-gradient(ellipse min(720px,70vw,114vh) min(430px,42vw,68vh) at center 54%,#000 38%,#101215);
   overflow:hidden;cursor:pointer;user-select:none;
  }
- #startup-splash img {
+ #startup-splash>div {
   grid-area:1/1;display:block;width:min(960px,92vw,152vh);max-width:100%;aspect-ratio:16/9;
-  background:#000;border-radius:14px;
-  box-shadow:0 0 0 1px #ffffff12,0 30px 75px 14px #000a,0 0 120px 25px #0005;
+  background:#000;border-radius:14px;overflow:hidden;
+  outline:1px solid #ffffff12;
  }
- #startup-splash img+img {box-shadow:none;background:transparent;animation:startup-title 400ms 3250ms ease-in-out both}
- @keyframes startup-title {from{opacity:0}to{opacity:1}}
+ #startup-splash video,#startup-splash img {display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
  #startup-splash::backdrop {background:transparent}
  #startup-splash.leaving {animation:startup-fade 260ms ease-in both}
  #startup-splash.leaving::after {
